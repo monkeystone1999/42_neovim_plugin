@@ -1,0 +1,18 @@
+# 42 Python (Piscine / Data Science) 엄격 평가 기준용 Ruff 템플릿
+# :PythonInit42Ruff 명령어로 현재 프로젝트 루트에 ruff.toml로 복사할 수 있습니다.
+line-length = 79
+
+[lint]
+# E/W: pycodestyle (flake8 호환), F: Pyflakes, I: isort,
+# ANN: 함수 타입 어노테이션 필수, D: docstring 검사
+select = ["E", "W", "F", "I", "ANN", "D"]
+ignore = [
+    "D100", # 모듈 최상단 docstring 생략 허용 (필요 시 제거)
+    "D104", # __init__.py docstring 생략 허용
+    "D203", # D211과 충돌
+    "D213", # D212와 충돌
+]
+
+[format]
+quote-style = "double"
+indent-style = "space"
