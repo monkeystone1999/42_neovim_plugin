@@ -1,15 +1,21 @@
 # Neovim 문서 목차 및 설계 노트
 
-## 1. 실사용 & 플러그인 구조 문서
+## 1. 실사용 & 모드별 가이드 문서
 
-- **전체 사용법 및 단축키 가이드**: [Usage.md](./Usage.md)
-- **플러그인 아키텍처 및 의존성 원리**: [Plugins.md](./Plugins.md)
-- **텍스트 오브젝트 & 모션 정리**: [TextObjectsMotion.md](./TextObjectsMotion.md)
+- **공통 사용법 및 모드 전환 가이드**: [Usage.md](./Usage.md)
+- **플러그인 3계층(Common · Role · Mode) 아키텍처**: [Plugins.md](./Plugins.md)
+- **텍스트 오브젝트 & 구문 모션 정리 (`edit` 모드)**: [TextObjectsMotion.md](./TextObjectsMotion.md)
+- **`which-key` 제외(Hidden) 및 패널 로컬 단축키**: [Keymaps.md](./Keymaps.md)
+
+### 모드별 전용 가이드 (`docs/Mode/`)
+- **[`42` (42 Editing)](./Mode/42.md)** — C/Python 편집, Norminette, 42 Header, `c_formatter_42`, Ruff 79자, 내장 PDF 뷰어, 42 `README.md`
+- **[`42_debug` (42 Debug / Build / Test / Release)](./Mode/42_debug.md)** — Makefile 비동기 빌드, 바이너리 실행, `codelldb` DAP, Valgrind 누수 검사, 제출 전 일괄 검증
+- **[`cpp` (C/C++ Editing & Docs)](./Mode/cpp.md)** — LLVM/IWYU `clangd`, `clang-format`, Doxygen(`neogen`), 워크스페이스 연동 `obsidian.nvim`
+- **[`cpp_debug` (C/C++ Debug / Build / Test / Release)](./Mode/cpp_debug.md)** — CMake(Ninja 병렬 빌드), Overseer, CTest, `codelldb` DAP, 멀티 빌드 폴더 `compile_commands.json` 자동 동기화
 
 ## 2. Neovim 기본 설정 및 Lua API 레퍼런스
 
-- **설정 변수 (`vim.opt`) 제어**: [Options.md](./Options.md)
-- **키 매핑 (`vim.keymap.set`)**: [Keymaps.md](./Keymaps.md)
+- **설정 변수 (`vim.opt`) 및 모드별 들여쓰기 제어**: [Options.md](./Options.md)
 - **이벤트 구독 (`nvim_create_autocmd`)**: [Autocmds.md](./Autocmds.md)
 - **버퍼 생성 및 관리 (`nvim_create_buf`)**: [Buffers.md](./Buffers.md)
 
@@ -19,14 +25,17 @@
 
 초기에 구상했던 핵심 아이디어들이 현재 아래와 같이 구현되어 동작하고 있습니다.
 
+- **2×2 모드 관리자** ([`lua/custom/mode.lua`](../lua/custom/mode.lua))
+  - 도메인(`42` | `cpp`) × 작업 단계(`edit` | `debug`)의 4가지 모드를 관리하며, 비활성 Role/Mode 플러그인 스펙에 `cond = false`를 자동 주입해 런타임 로드 오버헤드 없이 `:Lazy clean` 삭제를 방지합니다.
+  - Neovim 0.12 내장 `:restart`와 임시 세션을 결합하여 `:Mode <모드명>` 또는 `<leader>md`(`:ModeToggle`) 한 번으로 열린 파일과 창 분할을 유지한 채 즉시 모드를 전환합니다.
 - **탭(`tcd`) 기반 워크스페이스 & 세션** ([`lua/custom/bases/workspace.lua`](../lua/custom/bases/workspace.lua), [`workspace_buffer.lua`](../lua/custom/workspace/workspace_buffer.lua))
   - 워크스페이스별 경로(`WorkspaceList.json`)와 세션 스냅샷(`sessions/*.vim`)을 분리 저장하며, 전환 시 미저장 버퍼 보호 및 `tcd` 강제 동기화를 수행합니다.
-  - 등록된 모든 워크스페이스는 자동으로 `obsidian.nvim` 볼트(`README.md` + `docs/`)와 `harpoon` 핀 목록의 키(`vim.fn.getcwd(0)`)로 연동됩니다.
+  - 등록된 모든 워크스페이스는 `harpoon` 핀 목록의 키(`vim.fn.getcwd(0)`)와 연동되며, **`cpp` 편집 모드에서는 자동으로 `obsidian.nvim` 볼트(`README.md` + `docs/`)와 실시간 동기화**됩니다 (`42*` 모드에서는 제출 저장소 보호를 위해 비활성화).
 - **반응형 대시보드** ([`lua/custom/dashboard/dashboard.lua`](../lua/custom/dashboard/dashboard.lua))
   - 창 너비에 따라 Full(`>=160`) / Half(`80~159`) / Quarter(`<80`) 모드로 전환되며, 백그라운드 Vim/Neovim 프로세스의 세션을 RPC 소켓을 통해 현재 창으로 가져오는(Takeover) 기능을 포함합니다.
-- **상단 Winbar / 하단 Statusline / 탐색기**
-  - `showtabline = 0`으로 탭라인을 숨기고, 상단 문맥은 `dropbar.nvim`, 하단 전역 상태바(`laststatus = 3`)는 `lualine.nvim`(활성 워크스페이스, 매크로 녹화 `@reg`, 활성 LSP 표시)이 담당합니다.
-  - 구형 `netrw`는 비활성화하고 `mini.files` 플로팅 탐색기(`<leader>e`)로 대체했습니다.
+- **상단 창별 Winbar / 하단 전역 Statusline / 탐색기**
+  - `showtabline = 0`으로 전역 탭라인을 숨기고, 상단은 창별 버퍼 바 `winbuf.nvim`(`42` 모드의 내장 PDF 뷰어 페이지 바 예외 처리 포함), 하단 전역 상태바(`laststatus = 3`)는 `lualine.nvim`(현재 모드 뱃지, 활성 워크스페이스, `cpp_debug` CMake 타겟, 매크로 녹화, 활성 LSP + `42*` Norminette)이 담당합니다.
+  - 구형 `netrw`는 비활성화하고 `mini.files` 플로팅 탐색기(`<leader>e`, 우측 Harpoon 패널 및 `ga`/`ge` zsh 스타일 브레이스 확장 일괄 생성 포함)로 대체했습니다.
 
 ---
 

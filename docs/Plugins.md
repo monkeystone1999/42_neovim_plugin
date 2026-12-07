@@ -1,42 +1,56 @@
-# Plugin Architecture & Dependencies (플러그인 구조와 의존성 원리)
+# Plugin Architecture & Dependencies (플러그인 계층 구조와 의존성 원리)
 
-이 문서는 `lua/plugins/` 아래에 구성된 모든 플러그인의 목록, 서로 간의 의존성 관계도, 그리고 **`lazy.nvim` 환경에서 플러그인들이 어떻게 서로를 의존하고 데이터를 주고받는지**를 설명합니다.
+이 문서는 `lua/plugins/` 아래의 **3계층(Common · Role · Mode) 플러그인 구조**, 비활성 모드 보호 메커니즘(`cond = false`), 그리고 플러그인 간 의존성·데이터 흐름을 설명합니다.
 
 ---
 
-## 1. 플러그인들이 서로를 의존하게 만드는 4가지 방식
+## 1. 3계층 모드 기반 플러그인 아키텍처
 
-Neovim 플러그인 생태계에서 "A 플러그인이 B 플러그인에 의존한다"는 것은 단순히 설치 순서만 뜻하지 않고, 아래 **4가지 계층**으로 작동합니다.
+[`lua/custom/mode.lua`](../lua/custom/mode.lua)의 `build_lazy_spec()`는 현재 활성 모드(`42`, `42_debug`, `cpp`, `cpp_debug`)에 맞춰 `lazy.nvim`에 아래 3계층으로 스펙을 전달합니다.
 
-### ① 로드 순서 보장 (`lazy.nvim`의 `dependencies` 키)
-플러그인 스펙에 `dependencies = { "송신측/플러그인" }`을 적으면, `lazy.nvim`은 **부모 플러그인이 로드되기 직전에 의존성 플러그인을 먼저 설치하고 런타임 경로(`runtimepath`)에 올려 `setup()`까지 마칩니다.**
-- 예: [`lua/plugins/telescope.lua`](../lua/plugins/telescope.lua)가 `nvim-lua/plenary.nvim`을 `dependencies`에 선언하면, `telescope` 내부 코드가 `require("plenary.async")`를 호출할 때 모듈을 찾지 못하는 에러가 원천 차단됩니다.
-- 반대로 부모 플러그인이 지연 로드(`event = "VeryLazy"`, `ft = "cpp"`, `keys = ...`)로 묶여 있으면, 다른 곳에서 먼저 요구하지 않는 한 의존성 플러그인도 함께 지연 로드되어 시작 속도를 지킵니다.
+1. **`lua/plugins/common/`** — 4개 모드 모두에서 항상 로드되는 기반 계층 (LSP, 자동완성, Treesitter, 탐색기, Telescope, Git, 상태바, Winbar, Trouble 등. 내부에서 `mode.is_42()` / `mode.is_debug()`로 세부 옵션·키맵 분기)
+2. **`lua/plugins/roles/{edit,debug}/`** — 작업 역할 계층
+   - `roles/edit/` ([`42`](./Mode/42.md), [`cpp`](./Mode/cpp.md) 공유): `conform.nvim`, `mini.surround`, `nvim-autopairs`, `nvim-recorder`, `grug-far.nvim`, `nvim-treesitter-textobjects`, `mini.ai`, `undotree`
+   - `roles/debug/` ([`42_debug`](./Mode/42_debug.md), [`cpp_debug`](./Mode/cpp_debug.md) 공유): `nvim-dap`, `nvim-dap-ui`, `nvim-nio`, `nvim-dap-virtual-text`, `mason-nvim-dap.nvim`
+3. **`lua/plugins/modes/{ft42,ft42_debug,cpp,cpp_debug}/`** — 개별 모드 전용 계층
+   - `modes/ft42/` ([`42`](./Mode/42.md)): `42-header.nvim`
+   - `modes/cpp/` ([`cpp`](./Mode/cpp.md)): `neogen` (`doxygen.lua`), `obsidian.nvim`
+   - `modes/cpp_debug/` ([`cpp_debug`](./Mode/cpp_debug.md)): `overseer.nvim`, `cmake-tools.nvim`
+
+> **`cond = false` 보호 원리**: 비활성 Role·Mode 폴더를 `lazy.setup()`에서 아예 제외하면 `:Lazy clean` 실행 시 해당 플러그인이 디스크에서 삭제됩니다. `mode.lua`는 비활성 폴더의 스펙을 읽어 `enabled`는 건드리지 않고 **`cond = false`만 재귀 주입**하므로, **디스크 설치본은 안전하게 유지되면서 런타임 로드·키맵·autocmd 오버헤드는 0%** 로 격리됩니다.
+
+---
+
+## 2. 플러그인들이 서로를 의존하게 만드는 4가지 방식
+
+### ① 로드 순서 보장 (`dependencies`)
+플러그인 스펙에 `dependencies`를 선언하면 부모 플러그인 로드 직전에 의존성 플러그인이 먼저 `runtimepath`에 올라가고 초기화됩니다. 부모가 지연 로드(`VeryLazy`, `ft`, `keys`, `cmd`)이거나 비활성 모드(`cond = false`)면 전용 의존성도 함께 지연·억제되어 시작 속도를 지킵니다.
 
 ### ② 설정 테이블 병합 (`opts` Spec Merging)
-`lazy.nvim`은 여러 파일에서 **같은 플러그인 이름**을 반환하더라도 `opts` 테이블(또는 `opts = function(_, opts)`)을 순서대로 병합한 뒤 마지막에 `config(_, opts)`를 단 한 번 실행합니다.
-- 예: [`lua/plugins/telescope.lua`](../lua/plugins/telescope.lua)에는 기본 검색 설정(`defaults`)만 두고, [`lua/plugins/ui-select.lua`](../lua/plugins/ui-select.lua)에서 `nvim-telescope/telescope.nvim`의 `opts`에 `extensions["ui-select"]` 항목만 덧붙입니다.
-- 덕분에 기존 파일을 복잡하게 건드리지 않고도, `telescope.setup(opts)` 재호출로 기존 설정이 초기화되는 문제를 피하면서 모듈식으로 기능을 확장할 수 있습니다.
+`lazy.nvim`은 여러 스펙 파일이 같은 플러그인을 참조해도 `opts`를 병합한 뒤 `config(_, opts)`를 한 번만 실행합니다.
+- 예: [`common/telescope.lua`](../lua/plugins/common/telescope.lua)의 기본 설정 위에 [`common/ui-select.lua`](../lua/plugins/common/ui-select.lua)가 `extensions["ui-select"]`만 병합하여 기존 설정을 덮어쓰지 않고 확장합니다.
 
-### ③ 런타임 API · Capabilities · 어댑터 주입
-로드 순서가 보장된 뒤에는 Lua 함수 호출을 통해 한 플러그인의 기능을 다른 플러그인의 백엔드/프론트엔드로 연결합니다.
-- **LSP ↔ 자동완성**: [`lsp.lua`](../lua/plugins/lsp.lua)에서 `require("blink.cmp").get_lsp_capabilities()`로 자동완성 스펙을 뽑아 `vim.lsp.config("*", ...)`에 주입함으로써 LSP 서버(`clangd`, `lua_ls`)가 스니펫·추가 편집 기능을 지원한다는 사실을 알게 됩니다.
-- **CMake ↔ 태스크 러너 & 디버거**: [`cmake.lua`](../lua/plugins/cmake.lua)의 `cmake-tools.nvim`은 빌드/실행 출력을 직접 그리는 대신 `cmake_executor`와 `cmake_runner` 이름으로 `"overseer"`를 지정해 `overseer.nvim` 창에 위임하고, `:CMakeDebug` 실행 시 `nvim-dap`의 `"codelldb"` 어댑터를 호출합니다.
-- **자체 모듈 ↔ 플러그인 동기화**: [`obsidian.lua`](../lua/plugins/obsidian.lua)는 직접 작성한 [`custom/bases/workspace.lua`](../lua/custom/bases/workspace.lua)의 `get_obsidian_workspaces()`를 읽어 볼트 목록을 구성하고, 워크스페이스가 추가/변경될 때 콜백으로 `obsidian.setup()`을 다시 호출해 실시간 연동합니다.
+### ③ 런타임 API · Capabilities · 커스텀 모듈 연동
+- **LSP ↔ 자동완성**: [`common/lsp.lua`](../lua/plugins/common/lsp.lua)가 `blink.cmp`의 `get_lsp_capabilities()`를 `vim.lsp.config("*", ...)`에 주입합니다.
+- **CMake ↔ Overseer & DAP (`cpp_debug`)**: [`modes/cpp_debug/cmake.lua`](../lua/plugins/modes/cpp_debug/cmake.lua)의 `cmake-tools.nvim`은 빌드를 `overseer.nvim`에 위임하고, 디버깅은 [`roles/debug/dap.lua`](../lua/plugins/roles/debug/dap.lua)의 `codelldb`를 호출하며, 최신 `compile_commands.json` 갱신 시 `clangd`에 `workspace/didChangeWatchedFiles` 알림을 직접 보냅니다.
+- **자체 모듈 연동**:
+  - [`common/winbuf.lua`](../lua/plugins/common/winbuf.lua)는 `42` 모드의 [`custom/pdfviewer.lua`](../lua/custom/pdfviewer.lua) 버퍼의 전용 페이지 상태 Winbar를 덮어쓰지 않도록 렌더링 예외 처리를 수행합니다.
+  - [`modes/cpp/obsidian.lua`](../lua/plugins/modes/cpp/obsidian.lua)는 [`custom/bases/workspace.lua`](../lua/custom/bases/workspace.lua)와 콜백으로 연결되어 워크스페이스 추가·변경 시 볼트 목록을 실시간 갱신합니다.
 
-### ④ 외부 바이너리 및 파서 의존성 분리
-Lua 코드 외에 OS에 설치되어야 하는 실행 파일은 전담 매니저 플러그인이 관리합니다.
-- **`mason.nvim`**: LSP/디버거/포매터 실행 파일 다운로드 (`~/.local/share/nvim/mason/bin`)
-  - `mason-lspconfig.nvim`: Mason 패키지 이름(`lua_ls`, `clangd`, `neocmake`)을 Neovim 내장 `vim.lsp.enable()`과 자동 매핑
-  - `mason-nvim-dap.nvim`: Mason의 `codelldb` 바이너리를 `nvim-dap` 어댑터에 자동 등록
-- **`nvim-treesitter`**: C 컴파일러와 `tree-sitter` CLI를 호출해 각 언어 문법 파서(`.so`/`.dll`)를 컴파일하고, 이를 `treesitter-context`, `treesitter-textobjects`, `mini.ai`, `render-markdown`, `neogen`, `nvim-autopairs`가 공유해 구문 트리를 분석합니다.
+### ④ 외부 바이너리 및 파서 매니저
+- **`mason.nvim`**: LSP(`mason-lspconfig.nvim` — `42*`: `lua_ls, clangd, ruff, basedpyright` / `cpp*`: `lua_ls, clangd, neocmake`) 및 디버거(`mason-nvim-dap.nvim` — `codelldb`) 바이너리 관리
+- **`nvim-treesitter` (`main`)**: 모드별 언어 파서 컴파일 및 `treesitter-context`, `treesitter-textobjects`, `mini.ai`, `render-markdown`, `neogen`, `nvim-autopairs`에 구문 트리 제공
 
 ---
 
-## 2. 플러그인 의존성 관계도
+## 3. 플러그인 의존성 관계도
 
 ```mermaid
 flowchart LR
+    subgraph Layers["모드 로더 (custom/mode.lua)"]
+        ModeLoader["mode.build_lazy_spec()"]
+    end
+
     subgraph Core["공통 기반 라이브러리"]
         Plenary["plenary.nvim"]
         Devicons["nvim-web-devicons"]
@@ -46,64 +60,71 @@ flowchart LR
     subgraph TS["구문 분석 (Treesitter 계층)"]
         Treesitter["nvim-treesitter (main)"]
         TSContext["nvim-treesitter-context"]
-        TSTextObj["nvim-treesitter-textobjects"]
-        MiniAI["mini.ai"]
-        Autopairs["nvim-autopairs"]
-        Neogen["neogen"]
         RenderMD["render-markdown.nvim"]
+        TSTextObj["nvim-treesitter-textobjects (edit)"]
+        MiniAI["mini.ai (edit)"]
+        Autopairs["nvim-autopairs (edit)"]
+        Neogen["neogen (cpp)"]
     end
 
-    subgraph SearchUI["탐색 & UI 선택 계층"]
+    subgraph SearchUI["탐색 & UI 계층 (common / cpp)"]
         FzfNative["telescope-fzf-native.nvim"]
         Telescope["telescope.nvim"]
         UiSelect["telescope-ui-select.nvim"]
-        Dropbar["dropbar.nvim"]
+        MiniFiles["mini.files"]
         Harpoon["harpoon (v2)"]
-        Todo["todo-comments.nvim"]
-        Obsidian["obsidian.nvim"]
+        Winbuf["winbuf.nvim"]
+        Notify["nvim-notify"]
+        Recorder["nvim-recorder (edit)"]
+        Obsidian["obsidian.nvim (cpp)"]
     end
 
-    subgraph LSPDAP["LSP · 자동완성 · C/C++ 빌드/디버깅"]
+    subgraph LSPDAP["LSP (common) · 포맷 (edit) · 빌드/디버그 (debug)"]
         Mason["mason.nvim"]
         LspConfig["nvim-lspconfig"]
         ClangdExt["clangd_extensions.nvim"]
-        BlinkLib["blink.lib"]
         Snippets["friendly-snippets"]
-        Blink["blink.cmp"]
         LazyDev["lazydev.nvim"]
+        Blink["blink.cmp"]
         MasonLsp["mason-lspconfig.nvim"]
-        Overseer["overseer.nvim"]
-        CMake["cmake-tools.nvim"]
-        MasonDap["mason-nvim-dap.nvim"]
-        DapUI["nvim-dap-ui"]
-        DapVirt["nvim-dap-virtual-text"]
-        Dap["nvim-dap"]
+        Conform["conform.nvim (edit)"]
+        Header42["42-header.nvim (42)"]
+        Overseer["overseer.nvim (cpp_debug)"]
+        CMake["cmake-tools.nvim (cpp_debug)"]
+        MasonDap["mason-nvim-dap.nvim (debug)"]
+        DapUI["nvim-dap-ui (debug)"]
+        DapVirt["nvim-dap-virtual-text (debug)"]
+        Dap["nvim-dap (debug)"]
     end
 
-    %% Treesitter 연결
+    ModeLoader --> Treesitter
+    ModeLoader --> MasonLsp
+    ModeLoader --> Conform
+    ModeLoader --> Dap
+    ModeLoader --> Header42
+    ModeLoader --> Obsidian
+    ModeLoader --> CMake
+
     Treesitter --> TSContext
+    Treesitter --> RenderMD
     Treesitter --> TSTextObj
     TSTextObj --> MiniAI
     Treesitter -.-> Autopairs
     Treesitter --> Neogen
-    Treesitter --> RenderMD
 
-    %% Search & UI 연결
     Plenary --> Telescope
     FzfNative --> Telescope
-    FzfNative --> Dropbar
     Telescope --> UiSelect
     Plenary --> Harpoon
-    Plenary --> Todo
+    Harpoon -.-> MiniFiles
+    Devicons --> MiniFiles
+    Devicons --> Winbuf
+    Devicons --> RenderMD
+    Notify --> Recorder
     Plenary --> Obsidian
     Telescope --> Obsidian
     RenderMD --> Obsidian
 
-    %% 아이콘 연결
-    Devicons --> RenderMD
-
-    %% LSP & Completion 연결
-    BlinkLib --> Blink
     Snippets --> Blink
     LazyDev -.-> Blink
     Mason --> MasonLsp
@@ -111,7 +132,6 @@ flowchart LR
     ClangdExt --> MasonLsp
     Blink --> MasonLsp
 
-    %% CMake & DAP 연결
     Plenary --> CMake
     Overseer --> CMake
     Mason --> MasonDap
@@ -124,29 +144,49 @@ flowchart LR
 
 ---
 
-## 3. 파일별 플러그인 및 의존성 일람 (`lua/plugins/`)
+## 4. 계층·파일별 플러그인 일람 (`lua/plugins/`)
 
-| 설정 파일 | 포함 플러그인 | 직접 의존성 (`dependencies` / 연동) | 로드 시점 (Trigger) | 핵심 역할 |
-| :--- | :--- | :--- | :--- | :--- |
-| [`lsp.lua`](../lua/plugins/lsp.lua) | `mason.nvim`<br>`nvim-lspconfig`<br>`clangd_extensions.nvim`<br>`mason-lspconfig.nvim` | `blink.cmp` (capabilities 주입) | 기본 로드 (`clangd_extensions`는 C/C++ 파일 열 때) | LSP 바이너리 자동 설치(`lua_ls`, `clangd`, `neocmake`) 및 네이티브 LSP 키맵 연결 |
-| [`lazydev.lua`](../lua/plugins/lazydev.lua) | `lazydev.nvim`<br>`blink.cmp` | `blink.lib`<br>`friendly-snippets` | `lazydev`: `ft=lua`<br>`blink.cmp`: 기본 로드 | Neovim Lua API 타입 추론 및 고속 자동완성·스니펫 엔진 |
-| [`confirm.lua`](../lua/plugins/confirm.lua) | `conform.nvim` | `:Mason` 포매터 바이너리, 폴백 시 LSP | `BufWritePre`, `:ConformInfo`, `<leader>cf`/`tf` | 언어별 코드 포매터 실행 및 저장 시 자동 포맷 |
-| [`cmake.lua`](../lua/plugins/cmake.lua) | `overseer.nvim`<br>`cmake-tools.nvim` | `plenary.nvim`, `overseer.nvim`, `nvim-dap` (`codelldb`), `clangd` (`didChangeWatchedFiles`) | C/C++/CMake 파일 열 때 또는 `<leader>c*` / `<leader>o*` | Ninja·병렬 빌드, 최신(`mtime`) `compile_commands.json` 루트 자동 링크/복사, CTest·디버거 런처 |
-| [`dap.lua`](../lua/plugins/dap.lua) | `nvim-dap`<br>`nvim-dap-ui`<br>`nvim-dap-virtual-text`<br>`mason-nvim-dap.nvim` | `nvim-nio`, `mason.nvim` | `<F5>`~`<F12>`, `<leader>b`, `<leader>d*` 입력 시 | `codelldb` 자동 설치, 중단점·콜스택·변수 UI 및 코드 옆 실시간 변수 값 표시 |
-| [`treesitter.lua`](../lua/plugins/treesitter.lua) | `nvim-treesitter` (`main`) | `tree-sitter` CLI, C/C++ 컴파일러 | 즉시 로드 (`lazy = false`) | 14개 주요 언어 파서 자동 설치, 구문 하이라이팅 및 들여쓰기 |
-| [`treesitter-context.lua`](../lua/plugins/treesitter-context.lua) | `nvim-treesitter-context` | `nvim-treesitter` | `BufReadPost`, `BufNewFile` | 스크롤 시 상단에 현재 함수/클래스/`#ifdef`/`template` 시그니처 고정 |
-| [`text_obj.lua`](../lua/plugins/text_obj.lua) | `nvim-treesitter-textobjects`<br>`mini.ai` | `nvim-treesitter` | 파일 열 때 / `VeryLazy` | 함수·클래스·인자 이동(`]f`, `]c`, `]a`), 인자 스왑(`<leader>a`), 확장 텍스트 객체(`af`, `va<`) |
-| [`editing.lua`](../lua/plugins/editing.lua) | `mini.surround`<br>`nvim-autopairs` | `nvim-treesitter` (`check_ts`) | `VeryLazy` / `InsertEnter` | 괄호·따옴표 감싸기/교체/삭제(`gs*`) 및 입력 시 괄호 자동 닫기 |
-| [`telescope.lua`](../lua/plugins/telescope.lua) | `telescope.nvim`<br>`telescope-fzf-native.nvim` | `plenary.nvim` (`make` 빌드) | 기본 로드 | 프로젝트 파일·문자열·버퍼·도움말·명령어 퍼지 파인더 |
-| [`ui-select.lua`](../lua/plugins/ui-select.lua) | `telescope-ui-select.nvim` | `telescope.nvim` (`opts` 병합) | `VeryLazy` | `vim.ui.select`(코드 액션, CMake 타겟 선택)를 Telescope 드롭다운으로 대체 |
-| [`navigation.lua`](../lua/plugins/navigation.lua) | `flash.nvim`<br>`harpoon` (`harpoon2`) | `plenary.nvim`, `custom.bases.workspace`(`tcd` 경로 키 공유) | `VeryLazy` / 단축키 입력 시 | 화면 내 2~3타 순간이동(`s`) 및 워크스페이스별 핵심 파일 핀 고정(`<leader>1`~`4`) |
-| [`trouble.lua`](../lua/plugins/trouble.lua) | `trouble.nvim`<br>`todo-comments.nvim` | `nvim-web-devicons`, `plenary.nvim`, `telescope.nvim` | `:Trouble`, 파일 열 때, `<leader>x*` / `<leader>ft` | 진단 에러·LSP 참조·심볼 트리 고정 창 및 `TODO`/`FIXME` 주석 관리 |
-| [`gitsigns.lua`](../lua/plugins/gitsigns.lua) | `gitsigns.nvim` | 시스템 `git` | `BufReadPre`, `BufNewFile` | 좌측 거터 변경 표시, Hunk 스테이징/리셋/미리보기, 줄별 Git Blame |
-| [`lazygit.lua`](../lua/plugins/lazygit.lua) | `lazygit.nvim` | `plenary.nvim`, 외부 `lazygit` CLI | `:LazyGit`, `<leader>lg` | Neovim 내부 플로팅 LazyGit TUI 실행 |
-| [`mini_files.lua`](../lua/plugins/mini_files.lua) | `mini.files` | `nvim-web-devicons` | 즉시 로드 (`use_as_default_explorer`) | 컬럼형 플로팅 창에서 버퍼처럼 파일·폴더를 탐색·편집하는 탐색기 (`netrw` 대체) |
-| [`dropbox.lua`](../lua/plugins/dropbox.lua) | `dropbar.nvim` | `telescope-fzf-native.nvim`, LSP / Treesitter | 기본 로드 | 상단 Winbar에 경로 + 클래스·함수 문맥 브레드크럼 표시 |
-| [`bufferline.lua`](../lua/plugins/bufferline.lua) | `lualine.nvim` | `nvim-web-devicons`, [`custom/bases/lualine.lua`](../lua/custom/bases/lualine.lua) | `VeryLazy` | 하단 전역 상태바 (현재 워크스페이스명, 매크로 녹화 상태, 활성 LSP 표시) |
-| [`notify.lua`](../lua/plugins/notify.lua) | `nvim-notify` | - (`vim.notify` 전역 교체) | `VeryLazy` | 우측 상단 애니메이션 알림 팝업 (워크스페이스·포맷·Harpoon 알림 통합) |
-| [`obsidian.lua`](../lua/plugins/obsidian.lua) | `obsidian.nvim`<br>`render-markdown.nvim` | `plenary.nvim`, `telescope.nvim`, `nvim-treesitter`, `nvim-web-devicons`, `custom.bases.workspace` | 기본 로드 (`render-markdown`은 `ft=markdown`) | 모든 등록 워크스페이스의 `README.md` + `docs/` 노트 관리 및 마크다운 인라인 렌더링 |
-| [`doxygen.lua`](../lua/plugins/doxygen.lua) | `neogen` | `nvim-treesitter`, 내장 `vim.snippet` | `:Neogen`, `<leader>nf`/`nc`/`nF` | C/C++/Lua 함수·클래스·파일 Doxygen 주석 자동 생성 |
-| [`which-key.lua`](../lua/plugins/which-key.lua) | `which-key.nvim` | 각 키맵의 `desc` 메타데이터 | `VeryLazy`, `<leader>?` | 단축키 입력 대기 시 사용 가능한 하위 키맵 팝업 가이드 표시 |
+### A. Common 계층 (`lua/plugins/common/` — 전 모드 활성)
+
+| 설정 파일 | 포함 플러그인 | 활성 조건 / 트리거 | 핵심 역할 (모드 분기 포함) |
+| :--- | :--- | :--- | :--- |
+| [`lsp.lua`](../lua/plugins/common/lsp.lua) | `mason.nvim`, `nvim-lspconfig`, `clangd_extensions.nvim`, `mason-lspconfig.nvim` | 기본 로드 (`clangd_extensions`: `42*`=`c`, `cpp*`=`c,cpp,objc,objcpp`) | 모드별 LSP(`42*`: `clangd` C전용+`ruff`+`basedpyright` / `cpp*`: `clangd` C/C+++`neocmake`) 및 진단 키맵(`edit`: `<leader>d` / `debug`: `<leader>dd`) |
+| [`lazydev.lua`](../lua/plugins/common/lazydev.lua) | `lazydev.nvim`, `blink.cmp` | `ft=lua` / 기본 로드 | Neovim Lua 타입 추론 및 자동완성·스니펫(`friendly-snippets`) |
+| [`treesitter.lua`](../lua/plugins/common/treesitter.lua) | `nvim-treesitter` (`main`) | 즉시 로드 (`lazy = false`) | 공통 파서 + 모드별 파서(`42*`: `python` / `cpp*`: `cpp, cmake`) 자동 설치 |
+| [`treesitter-context.lua`](../lua/plugins/common/treesitter-context.lua) | `nvim-treesitter-context` | `BufReadPost`, `BufNewFile` | 상단 스코프 고정 및 C 전처리기 쿼리 확장 (대용량·`.pb.*`·`moc_*` 자동 제외) |
+| [`mini_files.lua`](../lua/plugins/common/mini_files.lua) | `mini.files` | 즉시 로드 (`<leader>e`) | 플로팅 컬럼 탐색기 + 우측 Harpoon 패널(`<Tab>`) + zsh 브레이스 일괄 생성(`ga`, `ge`) |
+| [`telescope.lua`](../lua/plugins/common/telescope.lua) | `telescope.nvim`, `telescope-fzf-native.nvim` | 기본 로드 (`<leader>f*`) | 파일·Grep·버퍼·심볼·마크·점프리스트·명령어 퍼지 파인더 |
+| [`ui-select.lua`](../lua/plugins/common/ui-select.lua) | `telescope-ui-select.nvim` | `VeryLazy` | `vim.ui.select`(모드 선택, 코드 액션, CMake 타겟 선택) Telescope 드롭다운 대체 |
+| [`navigation.lua`](../lua/plugins/common/navigation.lua) | `flash.nvim`, `harpoon` (`harpoon2`), `marks.nvim`, `portal.nvim` | `VeryLazy` / 키 입력 시 | 화면 라벨 점프, 워크스페이스별 파일 핀, 마크 사인 시각화, Jumplist/Changelist 미리보기 |
+| [`winbuf.lua`](../lua/plugins/common/winbuf.lua) | `winbuf.nvim` | `VeryLazy` | 분할 창별 독립 Winbar 버퍼 관리 (`<S-h/l>`, `<A-hjkl>`, `<leader>bd/bD`, PDF 뷰어 예외 처리) |
+| [`dropbox.lua`](../lua/plugins/common/dropbox.lua) | `dropbar.nvim` | **`enabled = false`** | `winbuf.nvim`과의 Winbar 충돌 방지를 위해 비활성화 |
+| [`bufferline.lua`](../lua/plugins/common/bufferline.lua) | `lualine.nvim` | `VeryLazy` | 전역 상태바 ([`custom/bases/lualine.lua`](../lua/custom/bases/lualine.lua): 모드 뱃지, 워크스페이스, `cpp_debug` CMake, 매크로, `42*` Norminette) |
+| [`trouble.lua`](../lua/plugins/common/trouble.lua) | `trouble.nvim`, `todo-comments.nvim` | `:Trouble`, 파일 열 때, `<leader>x*` | 진단·심볼·LSP 참조·Quickfix·TODO 통합 패널 |
+| [`gitsigns.lua`](../lua/plugins/common/gitsigns.lua) | `gitsigns.nvim` | `BufReadPre`, `BufNewFile` | Git 거터 사인, Hunk 스테이징/리셋/미리보기, Blame, Diff |
+| [`diffview.lua`](../lua/plugins/common/diffview.lua) | `diffview.nvim` | `:Diffview*`, `<leader>gd*` | 전체 변경사항 Diff 비교, 3-way 병합 뷰, 파일/전체 커밋 히스토리 |
+| [`lazygit.lua`](../lua/plugins/common/lazygit.lua) | `lazygit.nvim` | `:LazyGit`, `<leader>lg` | 플로팅 LazyGit TUI |
+| [`render-markdown.lua`](../lua/plugins/common/render-markdown.lua) | `render-markdown.nvim` | `ft=markdown`, `<leader>tm` | 마크다운 인라인 렌더링 (`blink.cmp` 완성 연동, LaTeX 경고 비활성) |
+| [`snacks.lua`](../lua/plugins/common/snacks.lua) | `snacks.nvim` | 즉시 로드 (`priority = 1000`) | Kitty 그래픽 프로토콜 기반 PNG 이미지 렌더링 (`42` 모드 PDF 뷰어 백엔드) |
+| [`ui_enhancements.lua`](../lua/plugins/common/ui_enhancements.lua) | `indent-blankline.nvim`, `rainbow-delimiters.nvim`, `vim-illuminate` | `BufReadPost`, `BufNewFile` | 들여쓰기 스코프 선, 괄호 단계별 색상, 동일 심볼 하이라이트 |
+| [`notify.lua`](../lua/plugins/common/notify.lua) | `nvim-notify` | `VeryLazy` | 우측 상단 알림 팝업 (`vim.notify` 교체) |
+| [`which-key.lua`](../lua/plugins/common/which-key.lua) | `which-key.nvim` | `VeryLazy`, `<leader>?` | 현재 활성 모드에 맞춰 동적으로 그룹 스펙을 구성하는 키맵 가이드 |
+
+### B. Role 계층 (`lua/plugins/roles/` — `edit` vs `debug` 분기)
+
+| 레이어 | 설정 파일 | 포함 플러그인 | 활성 모드 | 핵심 역할 |
+| :--- | :--- | :--- | :---: | :--- |
+| **`roles/edit`** | [`conform.lua`](../lua/plugins/roles/edit/conform.lua) | `conform.nvim` | `42`, `cpp` | 저장 시 자동 포맷 (`42`: `c_formatter_42`+`ruff` 79자+`<leader>cF` / `cpp`: `clang-format`+`gersemi`) |
+| **`roles/edit`** | [`editing.lua`](../lua/plugins/roles/edit/editing.lua) | `mini.surround`, `nvim-autopairs`, `nvim-recorder` | `42`, `cpp` | `gs*` 괄호 편집, 자동 괄호 닫기(`<M-e>`), 슬롯 기반 매크로(`q`/`Q`/`<A-q>`) |
+| **`roles/edit`** | [`search_replace.lua`](../lua/plugins/roles/edit/search_replace.lua) | `grug-far.nvim` | `42`, `cpp` | 프로젝트/단어/파일 검색 및 일괄 치환 (`<leader>sr`/`sw`/`sf`) |
+| **`roles/edit`** | [`text_obj.lua`](../lua/plugins/roles/edit/text_obj.lua) | `nvim-treesitter-textobjects`, `mini.ai` | `42`, `cpp` | 구문 텍스트 객체(`af`,`ac`,`aa`,`ao`,`a<`) 및 함수/클래스/인자 점프·스왑 |
+| **`roles/edit`** | [`undotree.lua`](../lua/plugins/roles/edit/undotree.lua) | `undotree` | `42`, `cpp` | Undo 분기 트리 시각화 (`<leader>u`) |
+| **`roles/debug`** | [`dap.lua`](../lua/plugins/roles/debug/dap.lua) | `nvim-dap`, `nvim-dap-ui`, `nvim-nio`, `nvim-dap-virtual-text`, `mason-nvim-dap.nvim` | `42_debug`, `cpp_debug` | `codelldb` 자동 설치, 바이너리 자동 탐색·인자 기억 런처, 중단점(`<leader>bp/bP/bl`) 및 디버거 UI |
+
+### C. Mode 고유 계층 (`lua/plugins/modes/`)
+
+| 모드 폴더 | 설정 파일 | 포함 플러그인 | 활성 모드 | 핵심 역할 |
+| :--- | :--- | :--- | :---: | :--- |
+| **`modes/ft42`** | [`42header.lua`](../lua/plugins/modes/ft42/42header.lua) | `42-header.nvim` | `42` | 42 표준 헤더 삽입(`<F1>`, `<leader>cH`, `:Stdheader`) 및 자동 갱신 |
+| **`modes/cpp`** | [`doxygen.lua`](../lua/plugins/modes/cpp/doxygen.lua) | `neogen` | `cpp` | C/C++/Lua Doxygen 주석 템플릿 생성 (`<leader>nf`/`nc`/`nF`) |
+| **`modes/cpp`** | [`obsidian.lua`](../lua/plugins/modes/cpp/obsidian.lua) | `obsidian.nvim` | `cpp` | 등록 워크스페이스 자동 볼트 연동 및 `docs/` 노트 관리 |
+| **`modes/cpp_debug`** | [`cmake.lua`](../lua/plugins/modes/cpp_debug/cmake.lua) | `overseer.nvim`, `cmake-tools.nvim` | `cpp_debug` | Ninja 병렬 빌드, CTest, DAP 연동, 최신 `compile_commands.json` 루트 자동 동기화 |

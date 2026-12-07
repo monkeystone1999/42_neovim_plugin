@@ -58,7 +58,7 @@ Neovim의 `vim.api.nvim_create_autocmd({event}, {opts})` 함수 첫 번째 매�
 ## 실제 설정 적용 예시 (`lua/` 내 활용 패턴)
 
 ```lua
--- 1. LSP 서버 연결 시 해당 버퍼에만 단축키 바인딩 (lua/plugins/lsp.lua)
+-- 1. LSP 서버 연결 시 해당 버퍼에만 단축키 바인딩 (lua/plugins/common/lsp.lua)
 vim.api.nvim_create_autocmd("LspAttach", {
     group = vim.api.nvim_create_augroup("UserLspConfig", { clear = true }),
     callback = function(ev)

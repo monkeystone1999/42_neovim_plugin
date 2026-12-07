@@ -2,6 +2,9 @@ if vim.g.vscode then
     return
 end
 
+local mode = require("custom.mode")
+mode.init()
+
 require("configs.options")
 require("custom.base_setup").setup()
 
@@ -26,20 +29,33 @@ vim.g.mapleader = " "
 vim.g.maplocalleader = "\\"
 require("configs.keymaps")
 
--- Setup lazy.nvim
+-- Setup lazy.nvim (common + active mode import + inactive mode cond=false)
 require("lazy").setup({
     rocks = { enabled = false },
-    spec = {
-        { import = "plugins" },
-    },
+    spec = mode.build_lazy_spec(),
     install = { colorscheme = { "habamax" } },
     checker = { enabled = true },
 })
 
+mode.setup()
+
+-- 공통 커스텀 모듈
 require("custom.workspace.workspace_buffer").setup()
 require("custom.dashboard.dashboard").setup()
 require("custom.split_terminal").setup()
-require("custom.norminette").setup()
-require("custom.runner").setup()
-require("custom.pdfviewer").setup()
-require("custom.readme42").setup()
+
+-- 모드별 커스텀 모듈
+-- 42 영역(42 / 42_debug) 공통: Norminette (편집 중 검사 + 릴리즈 전 최종 검사)
+if mode.is_42() then
+    require("custom.norminette").setup()
+end
+
+if mode.is("42") then
+    -- 42 Editing 전용
+    require("custom.pdfviewer").setup()
+    require("custom.readme42").setup()
+    require("custom.runner").setup_templates()
+elseif mode.is("42_debug") then
+    -- 42 Debug / Build / Test / Release 전용
+    require("custom.runner").setup()
+end

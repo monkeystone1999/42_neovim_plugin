@@ -1,22 +1,16 @@
+local mode = require("custom.mode")
+
 -- ==========================================================================
 -- 1. 탭 및 들여쓰기 설정 (Tabs & Indentation)
 -- ==========================================================================
 vim.opt.tabstop = 4        -- Tab 키를 눌렀을 때 화면에 표시되는 폭
 vim.opt.shiftwidth = 4     -- >>, << 명령이나 자동 들여쓰기 시 이동 폭
-vim.opt.expandtab = true   -- 기본은 공백(Space) 사용 (C 파일은 아래에서 하드 탭으로 재정의)
+vim.opt.expandtab = true   -- 기본은 공백(Space) 사용
 vim.opt.smarttab = true    -- 줄 시작 부분에서 Tab 입력 시 shiftwidth 기준 적용
 vim.opt.autoindent = true  -- 새 줄을 시작할 때 이전 줄의 들여쓰기를 그대로 유지
 vim.opt.smartindent = true -- 구문에 맞춰 자동으로 들여쓰기 깊이 조절
 
--- .h 헤더 파일을 C++이 아닌 C 파일타입으로 인식
-vim.g.c_syntax_for_h = 1
-
--- 42 계정 전역 변수 (42-header.nvim, README.md 자동 템플릿 등에서 공통 참조)
--- 환경변수(USER/MAIL)와 다른 인트라 아이디를 쓰고 싶으면 여기만 수정하면 됩니다.
-vim.g.ft42_user = vim.env.USER or "marvin"
-vim.g.ft42_mail = vim.env.MAIL or (vim.g.ft42_user .. "@student.42.fr")
-
--- 공백/탭/줄 끝 공백 시각화 문자 설정 (C/Makefile은 기본 활성화, <leader>tl 로 토글)
+-- 공백/탭/줄 끝 공백 시각화 문자 설정 (<leader>tl 로 토글)
 vim.opt.listchars = {
     tab = "» ",
     trail = "·",
@@ -26,20 +20,42 @@ vim.opt.listchars = {
 -- 언어별 들여쓰기 설정
 local ft_indent_group = vim.api.nvim_create_augroup("UserFileTypeIndent", { clear = true })
 
--- C (42 Norm: 하드 탭 4칸, 탭/줄 끝 공백 시각화, POSIX EOF 개행 강제)
-vim.api.nvim_create_autocmd("FileType", {
-    group = ft_indent_group,
-    pattern = { "c" },
-    callback = function()
-        vim.opt_local.tabstop = 4
-        vim.opt_local.shiftwidth = 4
-        vim.opt_local.softtabstop = 4
-        vim.opt_local.expandtab = false
-        vim.opt_local.list = true
-        vim.opt_local.endofline = true
-        vim.opt_local.fixendofline = true
-    end,
-})
+if mode.is_42() then
+    -- .h 헤더 파일을 C++이 아닌 C 파일타입으로 인식
+    vim.g.c_syntax_for_h = 1
+
+    -- 42 계정 전역 변수 (42-header.nvim, README.md 자동 템플릿 등에서 공통 참조)
+    -- 환경변수(USER/MAIL)와 다른 인트라 아이디를 쓰고 싶으면 여기만 수정하면 됩니다.
+    vim.g.ft42_user = vim.env.USER or "marvin"
+    vim.g.ft42_mail = vim.env.MAIL or (vim.g.ft42_user .. "@student.42.fr")
+
+    -- C (42 Norm: 하드 탭 4칸, 탭/줄 끝 공백 시각화, POSIX EOF 개행 강제)
+    vim.api.nvim_create_autocmd("FileType", {
+        group = ft_indent_group,
+        pattern = { "c" },
+        callback = function()
+            vim.opt_local.tabstop = 4
+            vim.opt_local.shiftwidth = 4
+            vim.opt_local.softtabstop = 4
+            vim.opt_local.expandtab = false
+            vim.opt_local.list = true
+            vim.opt_local.endofline = true
+            vim.opt_local.fixendofline = true
+        end,
+    })
+else
+    -- cpp / cpp_debug 모드: C/C++ (clangd / clang-format LLVM 기본 2칸 들여쓰기와 일치)
+    vim.api.nvim_create_autocmd("FileType", {
+        group = ft_indent_group,
+        pattern = { "c", "cpp", "objc", "objcpp" },
+        callback = function()
+            vim.opt_local.tabstop = 2
+            vim.opt_local.shiftwidth = 2
+            vim.opt_local.softtabstop = 2
+            vim.opt_local.expandtab = true
+        end,
+    })
+end
 
 -- Makefile (하드 탭 필수, 탭/줄 끝 공백 시각화)
 vim.api.nvim_create_autocmd("FileType", {
@@ -54,7 +70,7 @@ vim.api.nvim_create_autocmd("FileType", {
     end,
 })
 
--- Python (PEP 8 / Ruff: 공백 4칸)
+-- Python (공백 4칸)
 vim.api.nvim_create_autocmd("FileType", {
     group = ft_indent_group,
     pattern = { "python" },
@@ -127,7 +143,6 @@ vim.opt.wrap = false          -- 긴 문장이 화면을 넘어가도 다음 줄
 vim.opt.cmdheight = 0         -- 하단 명령줄 창의 높이 (0으로 설정 시 평소엔 숨김 가능)
 vim.opt.showmode = false      -- 하단에 -- INSERT -- 같은 모드 표시를 끔 (어차피 상태바 플러그인이 표시하므로)
 
-
 -- ==========================================================================
 -- 3. 검색 및 매칭 설정 (Search & Matching)
 -- ==========================================================================
@@ -140,37 +155,38 @@ vim.opt.showmatch = true  -- 괄호를 닫을 때( }, ], ) ) 매칭되는 열린
 -- ==========================================================================
 -- 4. 시스템 및 성능 설정 (System & Performance)
 -- ==========================================================================
-vim.opt.clipboard = "unnamedplus" -- 시스템 클립보드와 Neovim 클립보드 연동 (외부에서 복사 후 nvim에서 붙여넣기 가능)
+vim.opt.clipboard = "unnamedplus" -- 시스템 클립보드와 Neovim 클립보드 연동
 vim.opt.mouse = "a"               -- 마우스 클릭, 드래그, 휠 스크롤 모두 허용
-vim.opt.updatetime = 250          -- Neovim이 변경사항을 디스크에 기록하거나 이벤트를 트리거하는 대기 시간 (기본 4000ms는 너무 느림)
-vim.opt.timeoutlen = 1000         -- 단축키 조합(예: `gg`) 입력 시 다음 키를 기다리는 제한 시간 (밀리초)
-vim.opt.swapfile = false          -- 스왑 파일(.swp) 생성을 비활성화 (갑작스러운 종료 시 복구 파일 안 만듦)
-vim.opt.backup = false            -- 백업 파일을 생성하지 않음
-vim.opt.undofile = true           -- Neovim을 껐다 켜도 이전의 실행 취소(Undo) 기록을 유지 (기록은 별도 캐시에 저장됨)
+vim.opt.updatetime = 250          -- Neovim이 변경사항을 디스크에 기록하거나 이벤트를 트리거하는 대기 시간
+vim.opt.timeoutlen = 1000         -- 단축키 조합 입력 시 다음 키를 기다리는 제한 시간 (밀리초)
+vim.opt.swapfile = false          -- 스왑 파일(.swp) 생성 비활성화
+vim.opt.backup = false            -- 백업 파일 생성 비활성화
+vim.opt.undofile = true           -- 실행 취소(Undo) 기록 유지
 vim.opt.fileencoding = "utf-8"    -- 파일 저장 시 기본 인코딩 지정
 
 -- ==========================================================================
 -- 5. 창 분할 및 자동완성 메뉴 (Splits & Completion UI)
 -- ==========================================================================
-vim.opt.splitright = true -- `:vsplit` 창 분할 시 새로운 창을 오른쪽에 열기 (기본값은 왼쪽)
-vim.opt.splitbelow = true -- `:split` 창 분할 시 새로운 창을 아래쪽에 열기 (기본값은 위쪽)
-vim.opt.pumheight = 10    -- 코드 자동완성 팝업 메뉴의 최대 높이를 10줄로 제한
+vim.opt.splitright = true -- `:vsplit` 창 분할 시 새로운 창을 오른쪽에 열기
+vim.opt.splitbelow = true -- `:split` 창 분할 시 새로운 창을 아래쪽에 열기
+vim.opt.pumheight = 10    -- 코드 자동완성 팝업 메뉴의 최대 높이
 vim.opt.wildmenu = true   -- 커맨드라인 자동완성 메뉴 활성화
 
 vim.opt.laststatus = 3
 vim.opt.wildoptions = "pum"
+
 -- ==========================================================================
--- 6. netrw 설정 및 Dashboard 설정
+-- 6. netrw 비활성화 및 투명 배경 / WSL 클립보드
 -- ==========================================================================
 vim.g.loaded_netrw = 1
 vim.g.loaded_netrwPlugin = 1
 
 local hl_groups = { "Normal", "NormalNC", "SignColumn", "EndOfBuffer", "MsgArea" }
 for _, name in ipairs(hl_groups) do
-  vim.api.nvim_set_hl(0, name, { bg = "NONE", ctermbg = "NONE" })
+    vim.api.nvim_set_hl(0, name, { bg = "NONE", ctermbg = "NONE" })
 end
 
--- 윈도우 복사 설정 
+-- WSL 클립보드 연동
 if vim.fn.has("wsl") == 1 then
     vim.g.clipboard = {
         name = "WslClipboard",
@@ -186,33 +202,5 @@ if vim.fn.has("wsl") == 1 then
     }
 end
 
--- vim.opt.winbar = "%= %f %m %="
-
 vim.opt.showtabline = 0
 vim.keymap.set("n", "q:", "<Nop>")
-if vim.g.neovide then
-    -- 폰트 설정 (설치된 폰트명과 크기 지정)
-    -- vim.o.guifont = "JetBrainsMono Nerd Font:h14,D2Coding:h11"
-    vim.opt.guifont = { "Cascadia Code", ":h14" }
-
-    -- 창 투명도 및 블러 (0.0 ~ 1.0)
-    vim.g.neovide_transparency = 0.95
-    vim.g.neovide_scroll_animation_length = 0.3
-
-    -- 커서 애니메이션 설정
-    vim.g.neovide_cursor_animation_length = 0.13 -- 이동 속도 (0이면 애니메이션 비활성화)
-    vim.g.neovide_cursor_trail_size = 0.8        -- 잔상 길이 (0.0 ~ 1.0)
-    vim.g.neovide_cursor_vfx_mode =
-    "railgun"                                    -- 효과: "railgun", "torpedo", "pixiedust", "sonicboom", "ripple", "wireframe"
-
-    -- Windows 창 외관 및 동작
-    vim.g.neovide_corner_preference = "round"   -- 모서리 둥글기 ("round", "square")
-    vim.g.neovide_hide_mouse_when_typing = true -- 타이핑 시 마우스 커서 숨김
-    vim.g.neovide_remember_window_size = true   -- 이전 창 크기 기억
-    vim.g.neovide_confirm_quit = true           -- 종료 확인 프롬프트
-
-    -- 입력 및 클립보드 (Ctrl+Shift+V / Ctrl+Shift+C 붙여넣기/복사)
-    vim.keymap.set('n', '<C-S-v>', '"+P')
-    vim.keymap.set('i', '<C-S-v>', '<C-r>+')
-    vim.keymap.set('v', '<C-S-c>', '"+y')
-end

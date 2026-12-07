@@ -17,6 +17,10 @@ return {
             if vim.api.nvim_buf_line_count(buf) > 25000 then
                 return false
             end
+            local name = vim.api.nvim_buf_get_name(buf)
+            if name:match("%.pb%.h$") or name:match("%.pb%.cc$") or name:match("moc_.*%.cpp$") then
+                return false
+            end
             return true
         end,
     },

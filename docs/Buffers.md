@@ -15,7 +15,7 @@ Neovim에서 화면에 보이는 모든 파일·패널·터미널은 메모리 �
 
 | 옵션 | 주요 값 | 설명 |
 | :--- | :--- | :--- |
-| `buftype` | `""`, `"nofile"`, `"acwrite"`, `"terminal"` | 일반 파일(`""`), UI용 스크래치(`"nofile"`), 플러그인 저장 훅(`"acwrite"` — `oil.nvim` 등) 구분 |
+| `buftype` | `""`, `"nofile"`, `"acwrite"`, `"terminal"` | 일반 파일(`""`), UI용 스크래치(`"nofile"`), 플러그인 저장 훅(`"acwrite"` — `mini.files` 등) 구분 |
 | `bufhidden` | `"hide"`, `"wipe"`, `"delete"` | 창이 닫혔을 때 버퍼를 메모리에 유지할지(`"hide"`) 즉시 소거할지 결정 |
 | `modifiable` | `true` / `false` | UI 렌더링 중에만 잠시 `true`로 열어 줄을 갱신하고, 평소에는 `false`로 잠가 오타 입력을 방지 |
 | `buflisted` | `true` / `false` | 사용자 파일 탐색 목록 포함 여부 |
@@ -35,4 +35,4 @@ Neovim에서 화면에 보이는 모든 파일·패널·터미널은 메모리 �
 2. **현재 버퍼 외 일괄 정리 (`:BufOnly`)** ([`lua/custom/buffer.lua`](../lua/custom/buffer.lua))
    - `vim.bo[buf].buflisted == true`인 일반 파일 버퍼만 골라 `force = false`로 안전하게 닫으므로, 미저장 변경사항이 있는 파일과 대시보드/터미널 스크래치 버퍼는 보호됩니다.
 3. **워크스페이스 전환 시 미저장 버퍼 검사** ([`lua/custom/bases/workspace.lua`](../lua/custom/bases/workspace.lua))
-   - `buflisted`이면서 `modified == true`인 버퍼(일반 파일 및 `oil.nvim`의 `acwrite` 버퍼 포함)가 하나라도 있으면 세션 전환을 중단하고 파일 목록을 알림으로 표시합니다.
+   - `buflisted`이면서 `modified == true`인 버퍼(일반 파일 및 `acwrite` 버퍼 포함)가 하나라도 있으면 세션 전환을 중단하고 파일 목록을 알림으로 표시합니다.

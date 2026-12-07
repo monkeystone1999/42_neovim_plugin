@@ -1,3 +1,231 @@
+local MAX_BRACE_EXPAND = 200
+
+local function split_top_level_tokens(input)
+    local tokens = {}
+    local buf = {}
+    local depth = 0
+
+    for i = 1, #input do
+        local ch = input:sub(i, i)
+        if ch == "{" then
+            depth = depth + 1
+            buf[#buf + 1] = ch
+        elseif ch == "}" then
+            if depth > 0 then
+                depth = depth - 1
+            end
+            buf[#buf + 1] = ch
+        elseif ch:match("%s") and depth == 0 then
+            if #buf > 0 then
+                tokens[#tokens + 1] = table.concat(buf)
+                buf = {}
+            end
+        else
+            buf[#buf + 1] = ch
+        end
+    end
+    if #buf > 0 then
+        tokens[#tokens + 1] = table.concat(buf)
+    end
+    return tokens
+end
+
+local function find_first_brace_pair(str)
+    local open_idx = str:find("{", 1, true)
+    if not open_idx then
+        return nil, nil
+    end
+    local depth = 0
+    for i = open_idx, #str do
+        local ch = str:sub(i, i)
+        if ch == "{" then
+            depth = depth + 1
+        elseif ch == "}" then
+            depth = depth - 1
+            if depth == 0 then
+                return open_idx, i
+            end
+        end
+    end
+    return nil, nil
+end
+
+local function split_top_level_commas(str)
+    local parts = {}
+    local start_idx = 1
+    local depth = 0
+    local found_comma = false
+
+    for i = 1, #str do
+        local ch = str:sub(i, i)
+        if ch == "{" then
+            depth = depth + 1
+        elseif ch == "}" then
+            depth = depth - 1
+        elseif ch == "," and depth == 0 then
+            found_comma = true
+            parts[#parts + 1] = vim.trim(str:sub(start_idx, i - 1))
+            start_idx = i + 1
+        end
+    end
+
+    if not found_comma then
+        return nil
+    end
+    parts[#parts + 1] = vim.trim(str:sub(start_idx))
+    return parts
+end
+
+local function parse_range_expr(inner)
+    -- 숫자 범위: {00..05}, {1..10..2}, {5..1}
+    local s1, s2, s3 = inner:match("^(-?%d+)%.%.(-?%d+)%.%.(-?%d+)$")
+    if not s1 then
+        s1, s2 = inner:match("^(-?%d+)%.%.(-?%d+)$")
+    end
+    if s1 and s2 then
+        local n1, n2 = tonumber(s1), tonumber(s2)
+        local step = s3 and math.abs(tonumber(s3)) or 1
+        if not n1 or not n2 or step == 0 then
+            return nil
+        end
+        local dir = n1 <= n2 and 1 or -1
+        local count = math.floor(math.abs(n2 - n1) / step) + 1
+        if count > MAX_BRACE_EXPAND then
+            return nil, string.format("확장 결과가 너무 많습니다 (최대 %d개).", MAX_BRACE_EXPAND)
+        end
+
+        local has_pad = (s1:match("^-?0%d+") ~= nil) or (s2:match("^-?0%d+") ~= nil)
+        local pad_width = has_pad and math.max(#s1:gsub("^-", ""), #s2:gsub("^-", "")) or 0
+
+        local res = {}
+        local cur = n1
+        for _ = 1, count do
+            if has_pad then
+                if cur < 0 then
+                    res[#res + 1] = "-" .. string.format("%0" .. pad_width .. "d", math.abs(cur))
+                else
+                    res[#res + 1] = string.format("%0" .. pad_width .. "d", cur)
+                end
+            else
+                res[#res + 1] = tostring(cur)
+            end
+            cur = cur + dir * step
+        end
+        return res
+    end
+
+    -- 알파벳 범위: {a..e}, {e..a}, {A..F..2}
+    local c1, c2, c3 = inner:match("^(%a)%.%.(%a)%.%.(%d+)$")
+    if not c1 then
+        c1, c2 = inner:match("^(%a)%.%.(%a)$")
+    end
+    if c1 and c2 then
+        local both_lower = (c1:match("^%l$") ~= nil and c2:match("^%l$") ~= nil)
+        local both_upper = (c1:match("^%u$") ~= nil and c2:match("^%u$") ~= nil)
+        if not (both_lower or both_upper) then
+            return nil
+        end
+        local b1, b2 = string.byte(c1), string.byte(c2)
+        local step = c3 and tonumber(c3) or 1
+        if step == 0 then
+            return nil
+        end
+        local dir = b1 <= b2 and 1 or -1
+        local res = {}
+        local cur = b1
+        while (dir > 0 and cur <= b2) or (dir < 0 and cur >= b2) do
+            res[#res + 1] = string.char(cur)
+            cur = cur + dir * step
+        end
+        return res
+    end
+
+    return nil
+end
+
+local function expand_single_token(str)
+    local open_idx, close_idx = find_first_brace_pair(str)
+    if not open_idx then
+        return { str }
+    end
+
+    local prefix = str:sub(1, open_idx - 1)
+    local inner = str:sub(open_idx + 1, close_idx - 1)
+    local suffix = str:sub(close_idx + 1)
+
+    local suffix_list, suffix_err = expand_single_token(suffix)
+    if not suffix_list then
+        return nil, suffix_err
+    end
+
+    local branches = split_top_level_commas(inner)
+    local literal_wrap = false
+    if not branches then
+        local range_vals, range_err = parse_range_expr(inner)
+        if range_err then
+            return nil, range_err
+        end
+        if range_vals then
+            branches = range_vals
+        else
+            -- 콤마나 범위가 아닌 {foo} 형태는 중괄호를 리터럴로 유지
+            branches = { inner }
+            literal_wrap = true
+        end
+    end
+
+    local out = {}
+    for _, branch in ipairs(branches) do
+        local expanded_branch, branch_err = expand_single_token(branch)
+        if not expanded_branch then
+            return nil, branch_err
+        end
+        for _, b in ipairs(expanded_branch) do
+            local mid = literal_wrap and ("{" .. b .. "}") or b
+            for _, s in ipairs(suffix_list) do
+                out[#out + 1] = prefix .. mid .. s
+                if #out > MAX_BRACE_EXPAND then
+                    return nil, string.format("확장 결과가 너무 많습니다 (최대 %d개).", MAX_BRACE_EXPAND)
+                end
+            end
+        end
+    end
+
+    return out
+end
+
+local function expand_brace_patterns(input)
+    local trimmed = vim.trim(input or "")
+    if trimmed == "" then
+        return nil, "입력된 패턴이 비어 있습니다."
+    end
+
+    local tokens = split_top_level_tokens(trimmed)
+    local results = {}
+    local seen = {}
+
+    for _, token in ipairs(tokens) do
+        local expanded, err = expand_single_token(token)
+        if not expanded then
+            return nil, err
+        end
+        for _, item in ipairs(expanded) do
+            if item ~= "" and not seen[item] then
+                seen[item] = true
+                results[#results + 1] = item
+                if #results > MAX_BRACE_EXPAND then
+                    return nil, string.format("확장 결과가 너무 많습니다 (최대 %d개).", MAX_BRACE_EXPAND)
+                end
+            end
+        end
+    end
+
+    if #results == 0 then
+        return nil, "생성할 파일명이 없습니다."
+    end
+    return results
+end
+
 local function get_harpoon_items()
     local ok, harpoon = pcall(require, "harpoon")
     if not ok then
@@ -350,6 +578,62 @@ return {
                     local new_filter = show_dotfiles and filter_show or filter_hide
                     MiniFiles.refresh({ content = { filter = new_filter } })
                 end, { buffer = buf_id, silent = true, desc = "mini.files: 숨김 파일 토글" })
+
+                -- zsh 스타일 브레이스 확장 일괄 생성 + 자동 동기화 (ga: 입력창, ge: 현재 줄 제자리 확장)
+                vim.keymap.set("n", "ga", function()
+                    vim.ui.input({ prompt = "Create (brace expand): " }, function(input)
+                        if not input or vim.trim(input) == "" then
+                            return
+                        end
+                        if not vim.api.nvim_buf_is_valid(buf_id) then
+                            return
+                        end
+
+                        local expanded, err = expand_brace_patterns(input)
+                        if not expanded then
+                            vim.notify(err, vim.log.levels.WARN, { title = "mini.files" })
+                            return
+                        end
+
+                        local cur_lines = vim.api.nvim_buf_get_lines(buf_id, 0, -1, false)
+                        if #cur_lines == 1 and cur_lines[1] == "" then
+                            vim.api.nvim_buf_set_lines(buf_id, 0, 1, false, expanded)
+                        else
+                            vim.api.nvim_buf_set_lines(buf_id, -1, -1, false, expanded)
+                        end
+
+                        vim.schedule(function()
+                            if MiniFiles.get_explorer_state() then
+                                MiniFiles.synchronize()
+                            end
+                        end)
+                    end)
+                end, { buffer = buf_id, silent = true, desc = "mini.files: 브레이스 확장 일괄 생성 (자동 동기화)" })
+
+                vim.keymap.set("n", "ge", function()
+                    if not vim.api.nvim_buf_is_valid(buf_id) then
+                        return
+                    end
+                    local row = vim.api.nvim_win_get_cursor(0)[1]
+                    local line = vim.api.nvim_buf_get_lines(buf_id, row - 1, row, false)[1] or ""
+                    if line:match("^/%d+") then
+                        vim.notify(
+                            "기존 파일 줄이 아니라 새로 입력한 패턴 줄에서 ge 를 실행해 주세요.",
+                            vim.log.levels.WARN,
+                            { title = "mini.files" }
+                        )
+                        return
+                    end
+
+                    local expanded, err = expand_brace_patterns(line)
+                    if not expanded then
+                        vim.notify(err, vim.log.levels.WARN, { title = "mini.files" })
+                        return
+                    end
+
+                    vim.api.nvim_buf_set_lines(buf_id, row - 1, row, false, expanded)
+                    MiniFiles.synchronize()
+                end, { buffer = buf_id, silent = true, desc = "mini.files: 현재 줄 브레이스 확장 (자동 동기화)" })
 
                 local function set_dir(cmd)
                     local fs_entry = MiniFiles.get_fs_entry()
