@@ -100,22 +100,61 @@ return {
 
             local ensure_installed
             if is_42 then
-                -- [42 모드] C (Norm 고려: 헤더 자동 삽입 비활성화, 포맷은 c_formatter_42 전담)
+                local clangd_42 = require("custom.clangd_42")
+                clangd_42.setup()
+
+                -- [42 모드] C (Norm 고려 + 저장소 오염 없는 외부 캐시 compile_commands.json 자동 연동)
                 vim.lsp.config("clangd", {
                     filetypes = { "c" },
-                    cmd = {
-                        "clangd",
-                        "--background-index",
-                        "--clang-tidy",
-                        "--header-insertion=never",
-                        "--completion-style=detailed",
-                        "--function-arg-placeholders=1",
-                    },
+                    root_dir = function(bufnr, on_dir)
+                        if not vim.api.nvim_buf_is_valid(bufnr) or vim.bo[bufnr].buftype ~= "" then
+                            return
+                        end
+                        local fname = vim.api.nvim_buf_get_name(bufnr)
+                        if fname == "" or fname:match("^[%w+.-]+://") then
+                            return
+                        end
+                        local root = clangd_42.resolve_root(fname)
+                        if root then
+                            on_dir(root)
+                        end
+                    end,
+                    cmd = function(dispatchers, config)
+                        local argv = {
+                            "clangd",
+                            "--background-index",
+                            "--clang-tidy",
+                            "--header-insertion=never",
+                            "--completion-style=detailed",
+                            "--function-arg-placeholders=1",
+                        }
+                        if config and config.root_dir then
+                            local cache_dir = clangd_42.ensure_compile_commands(config.root_dir, { notify = false })
+                            if cache_dir then
+                                table.insert(argv, "--compile-commands-dir=" .. cache_dir)
+                            end
+                        end
+                        return vim.lsp.rpc.start(argv, dispatchers, {
+                            cwd = config and config.cmd_cwd or nil,
+                            env = config and config.cmd_env or nil,
+                        })
+                    end,
+                    before_init = function(params, config)
+                        local root = config and config.root_dir
+                        if root then
+                            local flags = clangd_42.build_fallback_flags(root)
+                            config.init_options = config.init_options or {}
+                            config.init_options.fallbackFlags = flags
+                            if type(params.initializationOptions) == "table" then
+                                params.initializationOptions.fallbackFlags = flags
+                            end
+                        end
+                    end,
                     init_options = {
                         usePlaceholders = true,
                         completeUnimported = false,
                         clangdFileStatus = true,
-                        -- compile_commands.json이 없는 42 Makefile 프로젝트용 기본 C 플래그 (.h 포함 C로 파싱)
+                        -- .c 파일이 아직 없는 초기 헤더 작성 단계용 기본 C 플래그
                         fallbackFlags = {
                             "-xc",
                             "-Wall",
@@ -127,6 +166,9 @@ return {
                             "-I.",
                         },
                     },
+                    capabilities = require("blink.cmp").get_lsp_capabilities({
+                        offsetEncoding = { "utf-16" },
+                    }),
                 })
 
                 -- [42 모드] Python Linter / Formatter LSP (Ruff: 42 flake8 79자 기준 적용)

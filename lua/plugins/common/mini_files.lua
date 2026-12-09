@@ -4,24 +4,38 @@ local function split_top_level_tokens(input)
     local tokens = {}
     local buf = {}
     local depth = 0
+    local i = 1
 
-    for i = 1, #input do
+    while i <= #input do
         local ch = input:sub(i, i)
-        if ch == "{" then
+        if ch == "\\" and i < #input then
+            local next_ch = input:sub(i + 1, i + 1)
+            if next_ch:match("%s") then
+                buf[#buf + 1] = next_ch
+                i = i + 2
+            else
+                buf[#buf + 1] = ch
+                i = i + 1
+            end
+        elseif ch == "{" then
             depth = depth + 1
             buf[#buf + 1] = ch
+            i = i + 1
         elseif ch == "}" then
             if depth > 0 then
                 depth = depth - 1
             end
             buf[#buf + 1] = ch
+            i = i + 1
         elseif ch:match("%s") and depth == 0 then
             if #buf > 0 then
                 tokens[#tokens + 1] = table.concat(buf)
                 buf = {}
             end
+            i = i + 1
         else
             buf[#buf + 1] = ch
+            i = i + 1
         end
     end
     if #buf > 0 then
@@ -260,6 +274,129 @@ local switching_to_harpoon = false
 local saved_target_win = nil
 local saved_mf_path = nil
 
+local clean_snapshots = {}
+local is_syncing = false
+
+local function is_minifiles_dir_buf(buf_id)
+    return buf_id
+        and vim.api.nvim_buf_is_valid(buf_id)
+        and vim.bo[buf_id].filetype == "minifiles"
+        and vim.bo[buf_id].modifiable
+end
+
+local function get_non_empty_lines(buf_id)
+    local lines = vim.api.nvim_buf_get_lines(buf_id, 0, -1, false)
+    local out = {}
+    for _, line in ipairs(lines) do
+        if vim.trim(line) ~= "" then
+            out[#out + 1] = line
+        end
+    end
+    return out
+end
+
+local function update_clean_snapshot(buf_id)
+    if not is_minifiles_dir_buf(buf_id) then
+        return
+    end
+    clean_snapshots[buf_id] = get_non_empty_lines(buf_id)
+    vim.bo[buf_id].modified = false
+end
+
+local function expand_new_lines_in_minifiles_buffers()
+    for _, buf_id in ipairs(vim.api.nvim_list_bufs()) do
+        if is_minifiles_dir_buf(buf_id) then
+            local lines = vim.api.nvim_buf_get_lines(buf_id, 0, -1, false)
+            local new_lines = {}
+            local changed = false
+
+            for _, line in ipairs(lines) do
+                if line:match("^/%d+") or vim.trim(line) == "" then
+                    new_lines[#new_lines + 1] = line
+                else
+                    local expanded, err = expand_brace_patterns(line)
+                    if not expanded then
+                        vim.notify(err, vim.log.levels.WARN, { title = "mini.files" })
+                        return false
+                    end
+                    if #expanded ~= 1 or expanded[1] ~= line then
+                        changed = true
+                    end
+                    for _, item in ipairs(expanded) do
+                        new_lines[#new_lines + 1] = item
+                    end
+                end
+            end
+
+            if changed then
+                vim.api.nvim_buf_set_lines(buf_id, 0, -1, false, new_lines)
+            end
+        end
+    end
+    return true
+end
+
+local function has_pending_minifiles_changes()
+    for _, buf_id in ipairs(vim.api.nvim_list_bufs()) do
+        if is_minifiles_dir_buf(buf_id) then
+            local cur = get_non_empty_lines(buf_id)
+            local snap = clean_snapshots[buf_id]
+            if not snap then
+                if #cur > 0 then
+                    return true
+                end
+            elseif #cur ~= #snap then
+                return true
+            else
+                for i = 1, #cur do
+                    if cur[i] ~= snap[i] then
+                        return true
+                    end
+                end
+            end
+        end
+    end
+    return false
+end
+
+local function sync_minifiles(force)
+    if is_syncing then
+        return false
+    end
+    local ok_mf, MiniFiles = pcall(require, "mini.files")
+    if not ok_mf or not MiniFiles.get_explorer_state() then
+        return false
+    end
+    if not expand_new_lines_in_minifiles_buffers() then
+        return false
+    end
+    if not force and not has_pending_minifiles_changes() then
+        return true
+    end
+
+    is_syncing = true
+    local ok, synced = pcall(MiniFiles.synchronize)
+    is_syncing = false
+    if not ok then
+        vim.notify(tostring(synced), vim.log.levels.ERROR, { title = "mini.files" })
+        return false
+    end
+    return synced ~= false
+end
+
+local function close_mini_files_with_sync()
+    local ok_mf, MiniFiles = pcall(require, "mini.files")
+    if not ok_mf or not MiniFiles.get_explorer_state() then
+        return false
+    end
+    if has_pending_minifiles_changes() then
+        if not sync_minifiles(false) then
+            return false
+        end
+    end
+    return MiniFiles.close()
+end
+
 local function close_harpoon_panel()
     if harpoon_win and vim.api.nvim_win_is_valid(harpoon_win) then
         pcall(vim.api.nvim_win_close, harpoon_win, true)
@@ -328,12 +465,14 @@ local function open_harpoon_panel()
     end
 
     local function close_all()
+        local ok_mf, mf = pcall(require, "mini.files")
+        if ok_mf and mf.get_explorer_state() then
+            if not close_mini_files_with_sync() then
+                return
+            end
+        end
         switching_to_harpoon = false
         close_harpoon_panel()
-        local ok_mf, mf = pcall(require, "mini.files")
-        if ok_mf then
-            pcall(mf.close)
-        end
         restore_target_win(false)
     end
 
@@ -359,12 +498,14 @@ local function open_harpoon_panel()
 
     local function select_harpoon(slot_idx, select_opts)
         local need_normal = select_opts and (select_opts.vsplit or select_opts.split)
+        local ok_mf, mf = pcall(require, "mini.files")
+        if ok_mf and mf.get_explorer_state() then
+            if not close_mini_files_with_sync() then
+                return
+            end
+        end
         switching_to_harpoon = false
         close_harpoon_panel()
-        local ok_mf, mf = pcall(require, "mini.files")
-        if ok_mf then
-            pcall(mf.close)
-        end
         restore_target_win(need_normal)
         harpoon:list():select(slot_idx, select_opts)
     end
@@ -437,7 +578,8 @@ end
 
 local function toggle_mini_files()
     local MiniFiles = require("mini.files")
-    if MiniFiles.close() then
+    if MiniFiles.get_explorer_state() then
+        close_mini_files_with_sync()
         return
     end
     if harpoon_win and vim.api.nvim_win_is_valid(harpoon_win) then
@@ -473,9 +615,9 @@ return {
                 filter = filter_show,
             },
             mappings = {
-                close = "q",
+                close = "",
                 go_in = "l",
-                go_in_plus = "<CR>",
+                go_in_plus = "",
                 go_out = "h",
                 go_out_plus = "H",
                 mark_goto = "'",
@@ -483,7 +625,7 @@ return {
                 reset = "<BS>",
                 reveal_cwd = "@",
                 show_help = "g?",
-                synchronize = "=",
+                synchronize = "",
                 trim_left = "<",
                 trim_right = ">",
             },
@@ -504,6 +646,11 @@ return {
 
         local function map_split(buf_id, lhs, cmd_str, desc)
             vim.keymap.set("n", lhs, function()
+                if has_pending_minifiles_changes() then
+                    if not sync_minifiles(false) then
+                        return
+                    end
+                end
                 local fs_entry = MiniFiles.get_fs_entry()
                 if not fs_entry or fs_entry.fs_type ~= "file" then
                     MiniFiles.go_in()
@@ -546,20 +693,91 @@ return {
             end,
         })
 
-        -- mini.files 버퍼별 추가 키맵 (분할 열기, 숨김 토글, cd/tcd, Esc 닫기, Harpoon 전환)
+        -- mini.files 디렉터리 버퍼 내용 갱신 시 기준 스냅샷 저장
+        vim.api.nvim_create_autocmd("User", {
+            group = augroup,
+            pattern = "MiniFilesBufferUpdate",
+            callback = function(args)
+                update_clean_snapshot(args.data.buf_id)
+            end,
+        })
+
+        -- mini.files 버퍼별 추가 키맵 및 기본 zsh 브레이스 확장 + 자동 동기화
         vim.api.nvim_create_autocmd("User", {
             group = augroup,
             pattern = "MiniFilesBufferCreate",
             callback = function(args)
                 local buf_id = args.data.buf_id
 
+                vim.schedule(function()
+                    if is_minifiles_dir_buf(buf_id) then
+                        vim.bo[buf_id].buftype = "acwrite"
+                        if clean_snapshots[buf_id] == nil then
+                            update_clean_snapshot(buf_id)
+                        end
+                    end
+                end)
+
+                -- 입력 종료(InsertLeave) 시 새 줄 zsh 브레이스 확장 + 즉시 자동 동기화
+                vim.api.nvim_create_autocmd("InsertLeave", {
+                    group = augroup,
+                    buffer = buf_id,
+                    callback = function()
+                        vim.schedule(function()
+                            if is_minifiles_dir_buf(buf_id) and MiniFiles.get_explorer_state() then
+                                sync_minifiles(false)
+                            end
+                        end)
+                    end,
+                })
+
+                -- :w 실행 시 zsh 브레이스 확장 + 동기화
+                vim.api.nvim_create_autocmd("BufWriteCmd", {
+                    group = augroup,
+                    buffer = buf_id,
+                    callback = function()
+                        if is_minifiles_dir_buf(buf_id) and MiniFiles.get_explorer_state() then
+                            if sync_minifiles(false) and vim.api.nvim_buf_is_valid(buf_id) then
+                                vim.bo[buf_id].modified = false
+                            end
+                        end
+                    end,
+                })
+
+                vim.api.nvim_create_autocmd("BufWipeout", {
+                    group = augroup,
+                    buffer = buf_id,
+                    callback = function()
+                        clean_snapshots[buf_id] = nil
+                    end,
+                })
+
                 map_split(buf_id, "<C-v>", "belowright vertical split", "mini.files: 수직 분할로 열기")
                 map_split(buf_id, "<C-s>", "belowright horizontal split", "mini.files: 수평 분할로 열기")
                 map_split(buf_id, "<C-t>", "tab split", "mini.files: 새 탭으로 열기")
 
+                vim.keymap.set("n", "<CR>", function()
+                    local fs_entry = MiniFiles.get_fs_entry()
+                    local is_file = fs_entry and fs_entry.fs_type == "file"
+                    if (not fs_entry or is_file) and has_pending_minifiles_changes() then
+                        if not sync_minifiles(false) then
+                            return
+                        end
+                    end
+                    MiniFiles.go_in({ close_on_file = true })
+                end, { buffer = buf_id, silent = true, desc = "mini.files: 열기 / 하위 디렉터리 진입" })
+
+                vim.keymap.set("n", "=", function()
+                    sync_minifiles(true)
+                end, { buffer = buf_id, silent = true, desc = "mini.files: 브레이스 확장 및 파일시스템 동기화" })
+
+                vim.keymap.set("n", "q", function()
+                    close_mini_files_with_sync()
+                end, { buffer = buf_id, silent = true, nowait = true, desc = "mini.files: 동기화 후 닫기" })
+
                 vim.keymap.set("n", "<Esc>", function()
-                    MiniFiles.close()
-                end, { buffer = buf_id, silent = true, nowait = true, desc = "mini.files: 닫기" })
+                    close_mini_files_with_sync()
+                end, { buffer = buf_id, silent = true, nowait = true, desc = "mini.files: 동기화 후 닫기" })
 
                 vim.keymap.set("n", "-", function()
                     MiniFiles.go_out()
@@ -578,62 +796,6 @@ return {
                     local new_filter = show_dotfiles and filter_show or filter_hide
                     MiniFiles.refresh({ content = { filter = new_filter } })
                 end, { buffer = buf_id, silent = true, desc = "mini.files: 숨김 파일 토글" })
-
-                -- zsh 스타일 브레이스 확장 일괄 생성 + 자동 동기화 (ga: 입력창, ge: 현재 줄 제자리 확장)
-                vim.keymap.set("n", "ga", function()
-                    vim.ui.input({ prompt = "Create (brace expand): " }, function(input)
-                        if not input or vim.trim(input) == "" then
-                            return
-                        end
-                        if not vim.api.nvim_buf_is_valid(buf_id) then
-                            return
-                        end
-
-                        local expanded, err = expand_brace_patterns(input)
-                        if not expanded then
-                            vim.notify(err, vim.log.levels.WARN, { title = "mini.files" })
-                            return
-                        end
-
-                        local cur_lines = vim.api.nvim_buf_get_lines(buf_id, 0, -1, false)
-                        if #cur_lines == 1 and cur_lines[1] == "" then
-                            vim.api.nvim_buf_set_lines(buf_id, 0, 1, false, expanded)
-                        else
-                            vim.api.nvim_buf_set_lines(buf_id, -1, -1, false, expanded)
-                        end
-
-                        vim.schedule(function()
-                            if MiniFiles.get_explorer_state() then
-                                MiniFiles.synchronize()
-                            end
-                        end)
-                    end)
-                end, { buffer = buf_id, silent = true, desc = "mini.files: 브레이스 확장 일괄 생성 (자동 동기화)" })
-
-                vim.keymap.set("n", "ge", function()
-                    if not vim.api.nvim_buf_is_valid(buf_id) then
-                        return
-                    end
-                    local row = vim.api.nvim_win_get_cursor(0)[1]
-                    local line = vim.api.nvim_buf_get_lines(buf_id, row - 1, row, false)[1] or ""
-                    if line:match("^/%d+") then
-                        vim.notify(
-                            "기존 파일 줄이 아니라 새로 입력한 패턴 줄에서 ge 를 실행해 주세요.",
-                            vim.log.levels.WARN,
-                            { title = "mini.files" }
-                        )
-                        return
-                    end
-
-                    local expanded, err = expand_brace_patterns(line)
-                    if not expanded then
-                        vim.notify(err, vim.log.levels.WARN, { title = "mini.files" })
-                        return
-                    end
-
-                    vim.api.nvim_buf_set_lines(buf_id, row - 1, row, false, expanded)
-                    MiniFiles.synchronize()
-                end, { buffer = buf_id, silent = true, desc = "mini.files: 현재 줄 브레이스 확장 (자동 동기화)" })
 
                 local function set_dir(cmd)
                     local fs_entry = MiniFiles.get_fs_entry()
@@ -661,6 +823,11 @@ return {
                     if not (harpoon_win and vim.api.nvim_win_is_valid(harpoon_win)) then
                         return
                     end
+                    if has_pending_minifiles_changes() then
+                        if not sync_minifiles(false) then
+                            return
+                        end
+                    end
                     local state = MiniFiles.get_explorer_state()
                     saved_target_win = state and state.target_window or saved_target_win
                     local entry = MiniFiles.get_fs_entry()
@@ -687,11 +854,12 @@ return {
             end,
         })
 
-        -- 탐색기 닫힐 때 Harpoon 사이드 패널 정리 (단, <Tab> 전환 중일 때는 유지)
+        -- 탐색기 닫힐 때 Harpoon 사이드 패널 및 스냅샷 정리 (단, <Tab> 전환 중일 때는 Harpoon 패널 유지)
         vim.api.nvim_create_autocmd("User", {
             group = augroup,
             pattern = "MiniFilesExplorerClose",
             callback = function()
+                clean_snapshots = {}
                 if switching_to_harpoon then
                     switching_to_harpoon = false
                     return

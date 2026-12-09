@@ -150,15 +150,15 @@ flowchart LR
 
 | 설정 파일 | 포함 플러그인 | 활성 조건 / 트리거 | 핵심 역할 (모드 분기 포함) |
 | :--- | :--- | :--- | :--- |
-| [`lsp.lua`](../lua/plugins/common/lsp.lua) | `mason.nvim`, `nvim-lspconfig`, `clangd_extensions.nvim`, `mason-lspconfig.nvim` | 기본 로드 (`clangd_extensions`: `42*`=`c`, `cpp*`=`c,cpp,objc,objcpp`) | 모드별 LSP(`42*`: `clangd` C전용+`ruff`+`basedpyright` / `cpp*`: `clangd` C/C+++`neocmake`) 및 진단 키맵(`edit`: `<leader>d` / `debug`: `<leader>dd`) |
+| [`lsp.lua`](../lua/plugins/common/lsp.lua) | `mason.nvim`, `nvim-lspconfig`, `clangd_extensions.nvim`, `mason-lspconfig.nvim` | 기본 로드 (`clangd_extensions`: `42*`=`c`, `cpp*`=`c,cpp,objc,objcpp`) | 모드별 LSP(`42*`: `clangd` C전용+외부 캐시 `compile_commands`+`ruff`+`basedpyright` / `cpp*`: `clangd` C/C+++`neocmake`) 및 진단 키맵(`edit`: `<leader>d` / `debug`: `<leader>dd`) |
 | [`lazydev.lua`](../lua/plugins/common/lazydev.lua) | `lazydev.nvim`, `blink.cmp` | `ft=lua` / 기본 로드 | Neovim Lua 타입 추론 및 자동완성·스니펫(`friendly-snippets`) |
 | [`treesitter.lua`](../lua/plugins/common/treesitter.lua) | `nvim-treesitter` (`main`) | 즉시 로드 (`lazy = false`) | 공통 파서 + 모드별 파서(`42*`: `python` / `cpp*`: `cpp, cmake`) 자동 설치 |
 | [`treesitter-context.lua`](../lua/plugins/common/treesitter-context.lua) | `nvim-treesitter-context` | `BufReadPost`, `BufNewFile` | 상단 스코프 고정 및 C 전처리기 쿼리 확장 (대용량·`.pb.*`·`moc_*` 자동 제외) |
-| [`mini_files.lua`](../lua/plugins/common/mini_files.lua) | `mini.files` | 즉시 로드 (`<leader>e`) | 플로팅 컬럼 탐색기 + 우측 Harpoon 패널(`<Tab>`) + zsh 브레이스 일괄 생성(`ga`, `ge`) |
+| [`mini_files.lua`](../lua/plugins/common/mini_files.lua) | `mini.files` | 즉시 로드 (`<leader>e`) | 플로팅 컬럼 탐색기 + 우측 Harpoon 패널(`<Tab>`) + 기본 zsh 브레이스 확장 및 자동 동기화 |
 | [`telescope.lua`](../lua/plugins/common/telescope.lua) | `telescope.nvim`, `telescope-fzf-native.nvim` | 기본 로드 (`<leader>f*`) | 파일·Grep·버퍼·심볼·마크·점프리스트·명령어 퍼지 파인더 |
 | [`ui-select.lua`](../lua/plugins/common/ui-select.lua) | `telescope-ui-select.nvim` | `VeryLazy` | `vim.ui.select`(모드 선택, 코드 액션, CMake 타겟 선택) Telescope 드롭다운 대체 |
-| [`navigation.lua`](../lua/plugins/common/navigation.lua) | `flash.nvim`, `harpoon` (`harpoon2`), `marks.nvim`, `portal.nvim` | `VeryLazy` / 키 입력 시 | 화면 라벨 점프, 워크스페이스별 파일 핀, 마크 사인 시각화, Jumplist/Changelist 미리보기 |
-| [`winbuf.lua`](../lua/plugins/common/winbuf.lua) | `winbuf.nvim` | `VeryLazy` | 분할 창별 독립 Winbar 버퍼 관리 (`<S-h/l>`, `<A-hjkl>`, `<leader>bd/bD`, PDF 뷰어 예외 처리) |
+| [`navigation.lua`](../lua/plugins/common/navigation.lua) | `flash.nvim`, `harpoon` (`harpoon2`), `marks.nvim`, `portal.nvim` | `VeryLazy` / 키 입력 시 | Treesitter 구문 라벨 선택(`s`), 워크스페이스별 파일 핀(`<leader>ha`/`hh`), 마크 사인 시각화, Jumplist/Changelist 미리보기 |
+| [`winbuf.lua`](../lua/plugins/common/winbuf.lua) | `winbuf.nvim` | `VeryLazy` | 분할 창별 독립 Winbar 버퍼 관리 (`<S-h/l>`, `<A-h/l>` 순서 변경, `<C-w>s/v` 분할 이동, `<leader>bd/bD`, PDF 뷰어 예외 처리) |
 | [`dropbox.lua`](../lua/plugins/common/dropbox.lua) | `dropbar.nvim` | **`enabled = false`** | `winbuf.nvim`과의 Winbar 충돌 방지를 위해 비활성화 |
 | [`bufferline.lua`](../lua/plugins/common/bufferline.lua) | `lualine.nvim` | `VeryLazy` | 전역 상태바 ([`custom/bases/lualine.lua`](../lua/custom/bases/lualine.lua): 모드 뱃지, 워크스페이스, `cpp_debug` CMake, 매크로, `42*` Norminette) |
 | [`trouble.lua`](../lua/plugins/common/trouble.lua) | `trouble.nvim`, `todo-comments.nvim` | `:Trouble`, 파일 열 때, `<leader>x*` | 진단·심볼·LSP 참조·Quickfix·TODO 통합 패널 |

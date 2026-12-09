@@ -35,7 +35,7 @@
   - 창 너비에 따라 Full(`>=160`) / Half(`80~159`) / Quarter(`<80`) 모드로 전환되며, 백그라운드 Vim/Neovim 프로세스의 세션을 RPC 소켓을 통해 현재 창으로 가져오는(Takeover) 기능을 포함합니다.
 - **상단 창별 Winbar / 하단 전역 Statusline / 탐색기**
   - `showtabline = 0`으로 전역 탭라인을 숨기고, 상단은 창별 버퍼 바 `winbuf.nvim`(`42` 모드의 내장 PDF 뷰어 페이지 바 예외 처리 포함), 하단 전역 상태바(`laststatus = 3`)는 `lualine.nvim`(현재 모드 뱃지, 활성 워크스페이스, `cpp_debug` CMake 타겟, 매크로 녹화, 활성 LSP + `42*` Norminette)이 담당합니다.
-  - 구형 `netrw`는 비활성화하고 `mini.files` 플로팅 탐색기(`<leader>e`, 우측 Harpoon 패널 및 `ga`/`ge` zsh 스타일 브레이스 확장 일괄 생성 포함)로 대체했습니다.
+  - 구형 `netrw`는 비활성화하고 `mini.files` 플로팅 탐색기(`<leader>e`, 우측 Harpoon 패널 및 기본 zsh 스타일 브레이스 확장·자동 동기화 포함)로 대체했습니다.
 
 ---
 

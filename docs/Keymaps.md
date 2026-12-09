@@ -47,13 +47,13 @@
 | 단축키 | 대상 창 | 동작 |
 | :--- | :--- | :--- |
 | `l` / `<CR>`, `h` / `-` | `mini.files` | 디렉터리 진입·파일 열기 / 상위 디렉터리 이동 |
-| `=` | `mini.files` | 버퍼 편집 사항 파일시스템 반영 (`synchronize`) |
-| `ga` / `ge` | `mini.files` | 입력창 브레이스 확장 일괄 생성 / 현재 줄 제자리 브레이스 확장 (자동 `synchronize`) |
+| 새 줄 입력 (`InsertLeave`) | `mini.files` | 기본 zsh 브레이스 확장 일괄 생성 및 즉시 자동 `synchronize` |
+| `=` / `:w` | `mini.files` | 버퍼 편집 사항 zsh 브레이스 확장 및 파일시스템 반영 (`synchronize`) |
 | `<C-v>` / `<C-s>` / `<C-t>` | `mini.files` | 수직 분할 / 수평 분할 / 새 탭으로 열기 |
 | `g.` / `_` / `<C-l>` / `` ` `` / `~` | `mini.files` | 숨김 토글 / `cwd` 열기 / 새로고침 / `cd` / `tcd` |
 | `<Tab>` | `mini.files` ↔ Harpoon 패널 | 두 플로팅 패널 간 포커스 양방향 전환 |
 | `1`~`9`, `<CR>`, `<C-v>`, `<C-s>`, `dd` | Harpoon 사이드 패널 | 번호·현재 줄 파일 열기(분할 열기), 핀 항목 삭제 |
-| `q` / `<Esc>` | `mini.files` / Harpoon 패널 | 탐색기와 Harpoon 패널 함께 닫기 |
+| `q` / `<Esc>` | `mini.files` / Harpoon 패널 | 미반영 편집 사항 자동 동기화 후 탐색기와 Harpoon 패널 함께 닫기 |
 
 ### 워크스페이스 목록 & 대시보드 ([`workspace_buffer.lua`](../lua/custom/workspace/workspace_buffer.lua), [`dashboard/`](../lua/custom/dashboard))
 

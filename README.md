@@ -10,7 +10,7 @@
   - Neovim 0.12 내장 `:restart`와 임시 세션을 결합해 `<leader>md`(`:ModeToggle`) 또는 `:Mode <모드명>` 한 번으로 열려 있는 버퍼와 창 분할을 유지한 채 모드를 전환합니다.
 - **42 과정 (`42` / `42_debug`)**:
   - `.h` 파일 C 고정(`c_syntax_for_h = 1`), C/Makefile 하드 탭 4칸(`expandtab = false`) 및 탭·공백 시각화(`list`, `<leader>tl`), `42-header.nvim`(`<F1>` / `<leader>cH`), 새 `README.md` 42 필수 섹션 자동 삽입(`readme42.lua`), 내장 과제 PDF 뷰어(`pdfviewer.lua`)
-  - `clangd` C 전용 42 기본 플래그(`-xc -Wall -Wextra -Werror -Iinclude(s)/inc`, 헤더 자동 삽입 차단), 저장 시 `c_formatter_42` 자동 포맷 + 비동기 `norminette` 진단(`norminette.lua`), Python `ruff`(79자 기본, `:PythonInit42Ruff`) + `basedpyright`(`.venv` 자동 탐지)
+  - `clangd` C 전용 외부 캐시 `compile_commands.json` 자동 생성(`clangd_42.lua`: 저장소 오염 없이 전체 `.c`/`.h` 인덱싱, 헤더 자동 삽입 차단), 저장 시 `c_formatter_42` 자동 포맷 + 비동기 `norminette` 진단(`norminette.lua`), Python `ruff`(79자 기본, `:PythonInit42Ruff`) + `basedpyright`(`.venv` 자동 탐지)
   - `42_debug` 전환 시 Makefile 비동기 빌드(`<leader>cm`/`cM`/`cc`/`cC` → Trouble/Quickfix), 바이너리 실행(`<leader>cr`), `codelldb` DAP 디버깅, Valgrind 메모리·FD 누수 검사(`<leader>cv`), 제출 전 일괄 검증(`<leader>cR`: Norminette + `make fclean && make` + `git status`)
 - **개인 C/C++ · Lua 프로젝트 (`cpp` / `cpp_debug`)**:
   - Norminette·42 헤더 등 42 제약을 모두 배제하고 C/C++ 공백 2칸(`expandtab = true`), `clangd`(`--header-insertion=iwyu`, `--fallback-style=llvm`) + `neocmake` 활성화
@@ -18,7 +18,7 @@
   - `cpp_debug` 전환 시 `cmake-tools.nvim`(Ninja 병렬 빌드) + `overseer.nvim` 빌드 패널 + CTest 단위 테스트 + `codelldb` DAP 디버깅 + 멀티 빌드 폴더의 최신(`mtime`) `compile_commands.json` 루트 자동 링크/복사 및 `clangd` 실시간 갱신
 - **공통 코어 (`plugins/common/` & `lua/custom/`)**:
   - 자동완성·문법: `blink.cmp`(+ `friendly-snippets`), `lazydev.nvim`, `nvim-treesitter`(`main`), `nvim-treesitter-context`, `render-markdown.nvim`
-  - 탐색·이동·창: `mini.files`(플로팅 탐색기 + 우측 Harpoon 패널 + `ga`/`ge` zsh 스타일 브레이스 확장 일괄 생성), `winbuf.nvim`(분할 창별 독립 버퍼 바), `telescope.nvim`(`fzf-native`, `ui-select`), `flash.nvim`, `harpoon`(`harpoon2`), `portal.nvim`, `marks.nvim`
+  - 탐색·이동·창: `mini.files`(플로팅 탐색기 + 우측 Harpoon 패널 + 기본 zsh 스타일 브레이스 확장 및 자동 동기화), `winbuf.nvim`(분할 창별 독립 버퍼 바), `telescope.nvim`(`fzf-native`, `ui-select`), `flash.nvim`, `harpoon`(`harpoon2`), `portal.nvim`, `marks.nvim`
   - 진단·Git·세션: `trouble.nvim`, `todo-comments.nvim`, `gitsigns.nvim`, `diffview.nvim`, `lazygit.nvim`, `lualine.nvim`, 탭(`tcd`) 기반 워크스페이스/세션 관리자, 반응형 대시보드(백그라운드 Neovim 세션 Takeover 포함)
 
 ### 구조
@@ -129,15 +129,15 @@
 | **모드 전환 (`Mode`)** | **`<leader>md`** / `:ModeToggle[!]` | 현재 도메인 내 **`edit` ↔ `debug` 즉시 전환** (`42` ↔ `42_debug`, `cpp` ↔ `cpp_debug`) |
 | | **`<leader>mm`** / `:Mode [이름]` | 대화형 모드 선택 UI 열기 / 지정 모드로 세션 유지 재시작(`<Tab>` 자동완성) |
 | **대시보드 / 워크스페이스** | `<leader>db` / `<leader>ws` | 반응형 대시보드 토글 / 플로팅 워크스페이스 목록 관리 |
-| **창별 버퍼 (`Winbuf`)** | `<S-h>` / `<S-l>`, `<A-h/j/k/l>` | 현재 창 이전·다음 버퍼 순환, 현재 버퍼를 인접 분할 창으로 이동 |
+| **창별 버퍼 (`Winbuf`)** | `<S-h>` / `<S-l>`, `<A-h>` / `<A-l>`, `<C-w>s` / `<C-w>v` | 현재 창 버퍼 순환, 버퍼 탭 좌·우 순서 변경, 아래·오른쪽 분할 창으로 이동/분할 |
 | | `<leader>bd` / `<leader>bD` | 현재 창에서 버퍼 닫기 / 분할 창 닫기(고아 버퍼 정리) |
 | | `<C-Up/Down>` / `<C-Left/Right>` | 분할 창 높이 / 너비 조절 |
 | **탐색기 (`mini.files`)** | `<leader>e` (`<Tab>`) | 플로팅 탐색기 열기/닫기 (우측 Harpoon 사이드 패널과 `<Tab>` 포커스 전환) |
-| | `ga` / `ge` (`mini.files` 내부) | zsh 스타일 브레이스 확장(예: `ft_{atoi,split}.c`) 일괄 생성 + 자동 동기화 |
+| | 버퍼 편집 (`mini.files` 내부) | 기본 zsh 스타일 브레이스 확장(예: `ft_{atoi,split}.c`) 생성 및 자동 동기화 (`InsertLeave` / 닫기 / `:w` / `=`) |
 | **검색 (`Telescope`)** | `<leader>ff` / `fg` / `fb` / `fr` | 파일 / 실시간 Grep / 열린 버퍼 / 최근 파일 검색 |
 | | `<leader>fs` / `fS` / `ft` / `:` | 파일 심볼 / 워크스페이스 심볼 / TODO 주석 / 명령어 팔레트 |
-| **이동 · 핀 (`Flash`/`Harpoon`/`Portal`)** | `s` / `S`, `[x` | Flash 라벨 점프 / Treesitter 구문 선택, 상위 스코프 선언 줄 점프 |
-| | `<leader>ha` / `hh` / `hp` / `hn` | Harpoon 현재 파일 고정 / 목록 편집 / 이전·다음 고정 파일 |
+| **이동 · 핀 (`Flash`/`Harpoon`/`Portal`)** | `s`, `[x` | Flash Treesitter 구문 노드 선택, 상위 스코프 선언 줄 점프 |
+| | `<leader>ha` / `hh` | Harpoon 현재 파일 고정 / 목록 편집 |
 | | `<leader>jo` / `ji` (`jO` / `jI`) | Portal Jumplist (Changelist) 미니 미리보기 점프 |
 | **LSP · 진단 (`Trouble`)** | `gd` / `gD` / `gr` / `K` | 정의 / 선언 / 참조 / 호버 문서 |
 | | `<leader>rn` / `<leader>ca` / `<leader>th` | 심볼 이름 변경 / 코드 액션 / Inlay Hints 토글 |

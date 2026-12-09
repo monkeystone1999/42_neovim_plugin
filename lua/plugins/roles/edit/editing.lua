@@ -1,6 +1,6 @@
 return {
     -- 1. 괄호·따옴표 감싸기/교체/삭제 (Surround)
-    -- flash.nvim 의 's' 점프 단축키와 대기시간(timeoutlen) 충돌이 없도록 'gs*' 접두사 사용
+    -- flash.nvim 의 's' 구문 선택 단축키와 대기시간(timeoutlen) 충돌이 없도록 'gs*' 접두사 사용
     {
         "echasnovski/mini.surround",
         version = false,

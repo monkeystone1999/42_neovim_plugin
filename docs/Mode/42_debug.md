@@ -36,6 +36,7 @@
 ### ② `42` 도메인 공유 (`42` + `42_debug`)
 | 구분 | 모듈 | 파일 | 역할 |
 | :--- | :--- | :--- | :--- |
+| Custom | `custom.clangd_42` | [`lua/custom/clangd_42.lua`](../../lua/custom/clangd_42.lua) | 저장소 오염 없이 외부 캐시 `compile_commands.json` 자동 생성 및 `clangd` 인덱싱 유지 (`:Clangd42Sync`) |
 | Custom | `custom.norminette` | [`lua/custom/norminette.lua`](../../lua/custom/norminette.lua) | 디버깅·수정 중에도 실시간 Norm 위반 여부를 진단으로 확인 |
 | Custom | `custom.python_env` | [`lua/custom/python_env.lua`](../../lua/custom/python_env.lua) | `.venv` / `VIRTUAL_ENV` 인터프리터 자동 탐지 (`basedpyright`, `pytest`, `:PythonRun` 연동) |
 
@@ -91,7 +92,7 @@
 | 공통 / 비교 대상 | 항목 | `42_debug` 모드 동작 | 다른 모드와의 차이 |
 | :--- | :--- | :--- | :--- |
 | [`lsp.lua`](../../lua/plugins/common/lsp.lua) | **줄 진단 팝업 키맵** | **`<leader>dd`** | 편집 모드(`42`, `cpp`)에서는 **`<leader>d`** 사용 (`*_debug`에서는 `<leader>d*`가 DAP 접두사이므로 분리) |
-| [`lsp.lua`](../../lua/plugins/common/lsp.lua) | **LSP 구성** | `42` 편집 모드와 동일 (`clangd` C 전용 + 42 `fallbackFlags`, `ruff` 79자, `basedpyright` `.venv`) | `cpp` / `cpp_debug`는 C/C++ `clangd`(`iwyu`, `llvm`) + `neocmake` |
+| [`lsp.lua`](../../lua/plugins/common/lsp.lua) | **LSP 구성** | `42` 편집 모드와 동일 (`clangd` C 전용 + 외부 캐시 `compile_commands.json` 자동 연동, `ruff` 79자, `basedpyright` `.venv`) | `cpp` / `cpp_debug`는 C/C++ `clangd`(`iwyu`, `llvm`) + `neocmake` |
 | [`options.lua`](../../lua/configs/options.lua) | **`.h` & 들여쓰기** | `c_syntax_for_h = 1`, C 하드 탭 4칸, `list = true`, POSIX EOF 개행 강제 | `cpp` / `cpp_debug`는 C/C++ 스페이스 2칸, `list` 기본 비활성 |
 | [`which-key.lua`](../../lua/plugins/common/which-key.lua) | **리더 그룹 구성** | `<leader>b`=`Buffer / Breakpoint`, `<leader>c`=`Build / Test / CMake / Code`, `<leader>d`=`Debug (DAP) / Diagnostics` (`<leader>s` 없음) | `42`/`cpp`는 `<leader>s` 활성·`<leader>d` 그룹 없음, `cpp_debug`는 `<leader>o`(`Overseer`) 추가 |
 | [`lualine.lua`](../../lua/custom/bases/lualine.lua) | **상태바 표시** | `󰃤 42:DBG` (`#f7768e`) 뱃지 + C 버퍼 `norminette` 표시 | `42`는 `󰒓 42`, `cpp_debug`는 `󰃤 CPP:DBG` + CMake 타겟 컴포넌트 표시 |

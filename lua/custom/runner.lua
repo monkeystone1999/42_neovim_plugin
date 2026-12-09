@@ -199,7 +199,7 @@ function M.make_build(target)
         title = "Make",
     })
 
-    vim.system(cmd, { cwd = make_dir, text = true }, function(res)
+    vim.system(cmd, { cwd = make_dir, env = { PWD = make_dir }, text = true }, function(res)
         vim.schedule(function()
             local output = ((res.stdout or "") .. "\n" .. (res.stderr or "")):gsub("\r\n", "\n")
             local lines = vim.split(output, "\n", { trimempty = true })

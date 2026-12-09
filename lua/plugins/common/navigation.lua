@@ -1,5 +1,5 @@
 return {
-    -- 1. 화면 내 임의 위치 2~3타 순간이동 및 Treesitter 구문 점프/선택
+    -- 1. Treesitter 구문 노드 라벨 선택 및 검색 보조
     {
         "folke/flash.nvim",
         event = "VeryLazy",
@@ -13,7 +13,7 @@ return {
         },
         keys = {
             {
-                "S",
+                "s",
                 mode = { "n", "x", "o" },
                 function()
                     require("flash").treesitter()
@@ -87,20 +87,6 @@ return {
                     })
                 end,
                 desc = "Harpoon: 고정 파일 목록 토글",
-            },
-            {
-                "<leader>hp",
-                function()
-                    require("harpoon"):list():prev()
-                end,
-                desc = "Harpoon: 이전 고정 파일",
-            },
-            {
-                "<leader>hn",
-                function()
-                    require("harpoon"):list():next()
-                end,
-                desc = "Harpoon: 다음 고정 파일",
             },
         },
     },
